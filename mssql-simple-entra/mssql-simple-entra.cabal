@@ -40,3 +40,38 @@ test-suite mssql-simple-entra-test
                   , text
                   , time
                   , hspec
+
+-- The check run by the Azure Container Apps test (.github/workflows/azure.yml);
+-- not built unless the flag is set.
+flag check
+  description: Build mssql-simple-entra-check
+  default:     False
+  manual:      True
+
+executable mssql-simple-entra-check
+  if !flag(check)
+    buildable: False
+  hs-source-dirs:   app
+  main-is:          Check.hs
+  default-language: Haskell2010
+  ghc-options:      -threaded
+  build-depends:    base
+                  , mssql-simple
+                  , mssql-simple-entra
+                  , text
+                  , time
+
+-- Runs against a real Azure SQL Database (skipped unless MSSQL_HOST is set).
+-- See .github/workflows/azure-sql.yml and docs/azure-sql-testing.md.
+test-suite mssql-simple-entra-azure
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test-azure
+  main-is:          Main.hs
+  default-language: Haskell2010
+  ghc-options:      -threaded
+  build-depends:    base
+                  , mssql-simple
+                  , mssql-simple-entra
+                  , text
+                  , time
+                  , hspec

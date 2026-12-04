@@ -1,0 +1,107 @@
+# Tests against a real Azure SQL Database with Microsoft Entra authentication,
+# run from a GitHub-hosted runner. Run manually (Actions > Azure SQL > Run workflow).
+#
+# The runner logs in to Azure with OIDC (no secrets), opens a firewall rule
+# for its own IP address for the duration of the run, and connects with an
+# access token from the Azure CLI. See docs/azure-sql-testing.md for the setup.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables):
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#   AZURE_RESOURCE_GROUP   resource group of the logical SQL server
+#   MSSQL_HOST             e.g. myserver.database.windows.net
+#   MSSQL_DATABASE         e.g. mydb
+name: Azure SQL
+
+# The push trigger only registers the workflow (the default branch does not
+# carry it); the job itself runs when started by hand, or on every push
+# when the repository variable AZURE_SQL_ON_PUSH is 'true'.
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: azure-sql
+  cancel-in-progress: false
+
+jobs:
+  azure-sql:
+    if: github.event_name == 'workflow_dispatch' || vars.AZURE_SQL_ON_PUSH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: '9.6.7'
+          cabal-version: latest
+
+      - name: Configure
+        run: |
+          cabal update
+          cabal configure --enable-tests
+          cabal build all --dry-run
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-${{ runner.os }}-9.6.7-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-${{ runner.os }}-9.6.7-
+
+      # Build before opening the firewall so that the rule stays open briefly.
+      - name: Build
+        run: cabal build mssql-simple-entra-azure
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Open the firewall for this runner
+        id: fw
+        run: |
+          set -euo pipefail
+          ip=$(curl -fsS https://api.ipify.org)
+          server="${MSSQL_HOST%%.*}"
+          rule="gh-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "rule=$rule" >> "$GITHUB_OUTPUT"
+          echo "runner IP: $ip"
+          az sql server firewall-rule create -g "$AZURE_RESOURCE_GROUP" -s "$server" -n "$rule" \
+            --start-ip-address "$ip" --end-ip-address "$ip" -o none
+          # a new rule can take a while to apply
+          sleep 60
+        env:
+          MSSQL_HOST: ${{ vars.MSSQL_HOST }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+
+      - name: Azure SQL tests
+        run: cabal test mssql-simple-entra-azure --test-show-details=direct
+        env:
+          MSSQL_HOST: ${{ vars.MSSQL_HOST }}
+          MSSQL_DATABASE: ${{ vars.MSSQL_DATABASE }}
+          MSSQL_CREDENTIAL: cli
+
+      - name: Close the firewall
+        if: always() && steps.fw.outputs.rule != ''
+        run: |
+          az sql server firewall-rule delete -g "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            -s "${{ steps.fw.outputs.server }}" -n "${{ steps.fw.outputs.rule }}"
+
+      # Rules left behind by cancelled runs
+      - name: Remove stale firewall rules
+        if: always() && steps.fw.outputs.server != ''
+        run: |
+          az sql server firewall-rule list -g "${{ vars.AZURE_RESOURCE_GROUP }}" -s "${{ steps.fw.outputs.server }}" \
+            --query "[?starts_with(name, 'gh-')].name" -o tsv |
+          while read -r r; do
+            [ "$r" = "${{ steps.fw.outputs.rule }}" ] && continue
+            echo "removing $r"
+            az sql server firewall-rule delete -g "${{ vars.AZURE_RESOURCE_GROUP }}" -s "${{ steps.fw.outputs.server }}" -n "$r" || true
+          done
