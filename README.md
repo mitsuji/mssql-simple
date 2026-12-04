@@ -5,7 +5,7 @@ This is a Haskell implementation of client library for Microsoft SQL Server.
 
 ## Usage Example
 
-* Query API (`query` / `execute`, since 0.7):
+* Query API (`query` / `execute`, since 0.7.1):
   https://github.com/mitsuji/mssql-simple-example/blob/master/query/Main.hs
 * Original API (`sql` / `rpc`):
   https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs

@@ -7,7 +7,7 @@
 --
 -- * 'query', 'execute', 'fold' and 'queryMultiple' run statements with named
 --   parameters and convert the rows to records or tuples ('FromRow'). This is
---   the recommended API (since 0.7).
+--   the recommended API (since 0.7.1).
 -- * 'sql' runs plain SQL text and 'rpc' calls stored procedures with
 --   input / output parameters (the original API, unchanged).
 --

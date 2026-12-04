@@ -1,5 +1,27 @@
 # Changelog for mssql-simple
 
+## 0.7.1.0
+
+The query API (additions only).
+
+- Query API: `query` / `query_`, `execute` / `execute_` (rows affected),
+  `fold` / `fold_`, `queryMultiple` / `nextResult` / `foldResult`; named
+  parameters (`"@id" =: x`, `ToParam`) sent with sp_executesql, declarations
+  derived from the types; rows via `FromRow` (tuples, `Only`, records with
+  Generic deriving) and `FromField`; `SqlError` (every error of the request),
+  `ConversionError`; `withTransactionLevel`.
+- Stored procedures and output parameters: `callProc` / `callProc_`,
+  `executeWithOutputs`, `output`, `Outputs` (`outputValue`, `returnStatus`).
+- Table-valued parameters: `tvp` with rows of tuples, `Only` or records
+  (`ToRow`, Generic deriving).
+- The query API works on `connectWith` connections (TDS 7.4) and also on
+  `connect` (TDS 7.1) as long as no TDS 7.2+ type is used (date / time
+  types, `(max)` values longer than 4000 characters / 8000 bytes).
+
+Note: `Database.MSSQLServer.Query` exports new names (`query`, `execute`,
+`fold`, `output`, `tvp`, ...). Code that defines the same names and imports
+the module unqualified may need a qualified or explicit import.
+
 ## 0.7.0.0
 
 SQL Server 2022 / Azure SQL support with TDS 7.4 (requires ms-tds 0.5).
@@ -15,17 +37,6 @@ SQL Server 2022 / Azure SQL support with TDS 7.4 (requires ms-tds 0.5).
   `varbinaryMaxVal` parameters.
 - `connectionTdsVersion`, `isBroken`, `isTransientError`; `connectWith`
   retries transient errors (`csConnectRetryCount`).
-- Query API: `query` / `query_`, `execute` / `execute_` (rows affected),
-  `fold` / `fold_`, `queryMultiple` / `nextResult` / `foldResult`; named
-  parameters (`"@id" =: x`, `ToParam`) sent with sp_executesql, declarations
-  derived from the types; rows via `FromRow` (tuples, `Only`, records with
-  Generic deriving) and `FromField`; `SqlError` (every error of the request),
-  `ConversionError`; `withTransactionLevel`; INFO messages with
-  `setMessageHandler` / `csOnMessage`.
-- Stored procedures and output parameters: `callProc` / `callProc_`,
-  `executeWithOutputs`, `output`, `Outputs` (`outputValue`, `returnStatus`).
-- Table-valued parameters: `tvp` with rows of tuples, `Only` or records
-  (`ToRow`, Generic deriving).
 - `csCAFile`: trust a private CA.
 - `csHostNameInCertificate`: the server name for TLS (SNI and the name in
   the certificate), e.g. to validate the certificate when connecting with an
