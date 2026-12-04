@@ -24,8 +24,11 @@
 
 ### Changed
 - `Connection` is abstract (the constructor is hidden). A connection can be
-  shared between threads: requests are serialized. An interrupted request
-  marks the connection broken.
+  shared between threads: requests are serialized.
+- An interrupted request (command timeout, or an asynchronous exception such
+  as `System.Timeout.timeout`) is cancelled with an ATTENTION and the
+  connection stays usable; it is marked broken only when the cancellation
+  fails.
 - `connect` (deprecated in favour of `connectWith`) keeps its behaviour, but
   a server that requires encryption now gets a fully encrypted session, and
   `connectEncryption` accepts 0x01 (ENCRYPT_ON).

@@ -21,6 +21,8 @@ import Data.Time (UTCTime(..), Day, TimeOfDay(..), LocalTime(..), ZonedTime, fro
 import qualified Data.UUID.Types as UUID
 import System.Environment (lookupEnv)
 import System.Exit (exitSuccess)
+import System.Timeout (timeout)
+import Data.Time (getCurrentTime, diffUTCTime)
 
 import Database.Tds.Message
 import Database.Tds.Primitives.Fixed
@@ -209,7 +211,7 @@ spec open info = do
         (_, RpcResponseError e) -> expectationFailure (show e)
         _ -> expectationFailure "unexpected rows"
 
-    it "keeps the connection usable after a parameter is rejected" $ withConn info $ \conn -> do
+    it "keeps the connection usable after a parameter is rejected" $ withConnIO open $ \conn -> do
       -- the rejected value comes after more than a packet of valid data
       r <- try (rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT 1")
                                                  , nvarcharVal "" (Just "@a nvarchar(4000), @b nvarchar(4000)")
@@ -220,6 +222,33 @@ spec open info = do
         Right _ -> expectationFailure "the parameter was accepted"
       rs <- sql conn "SELECT 1" :: IO [Only Int]
       map fromOnly rs `shouldBe` [1]
+
+  describe "cancellation (ATTENTION)" $ do
+    it "cancels a query interrupted by System.Timeout.timeout" $ withConnIO open $ \conn -> do
+      t0 <- getCurrentTime
+      r <- timeout 1000000 (sql conn "WAITFOR DELAY '00:00:05'; SELECT 1" :: IO [Only Int])
+      t1 <- getCurrentTime
+      fmap (map fromOnly) r `shouldBe` Nothing
+      diffUTCTime t1 t0 `shouldSatisfy` (< 3)
+      rs <- sql conn "SELECT 2" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [2]
+      isBroken conn `shouldReturn` False
+    it "cancels a query in the middle of a large result" $ withConnIO open $ \conn -> do
+      r <- timeout 200000 (sql conn "SELECT TOP 3000000 a.object_id, REPLICATE('x', 100) FROM sys.all_objects a CROSS JOIN sys.all_objects b" :: IO [(Int, T.Text)])
+      case r of
+        Nothing -> return ()
+        Just rows -> length rows `shouldSatisfy` (> 0) -- finished before the timeout: nothing to cancel
+      rs <- sql conn "SELECT 3" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [3]
+    it "keeps working after many cancellations" $ withConnIO open $ \conn -> do
+      forM_ [1 :: Int .. 10] $ \i -> do
+        _ <- timeout (50000 * i) (sql conn "WAITFOR DELAY '00:00:01'; SELECT 1" :: IO [Only Int])
+        rs <- sql conn ("SELECT " <> T.pack (show i)) :: IO [Only Int]
+        map fromOnly rs `shouldBe` [i]
+    it "serializes a request issued while a cancelled one is drained" $ withConnIO open $ \conn -> do
+      _ <- timeout 300000 (sql conn "WAITFOR DELAY '00:00:02'; SELECT 1" :: IO [Only Int])
+      rs <- sql conn "SELECT @@TRANCOUNT" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [0]
 
   describe "withTransaction" $ do
     it "rolls back when the action throws" $ withConnIO open $ \conn -> do
@@ -275,12 +304,18 @@ spec74 settings = do
           close conn
           map fromOnly rs `shouldBe` [1]
         Left e -> pendingWith ("strict encryption is not available: " <> show (e :: SomeException))
-    it "times out a long query and marks the connection broken" $ do
+    it "cancels a query on the command timeout and keeps the connection usable" $ do
       conn <- connectWith settings { csCommandTimeout = Just 1 }
-      r <- try (sql conn "WAITFOR DELAY '00:00:03'" :: IO ())
+      t0 <- getCurrentTime
+      r <- try (sql conn "WAITFOR DELAY '00:00:05'" :: IO ())
+      t1 <- getCurrentTime
       case r of
-        Left ResponseTimeout -> isBroken conn `shouldReturn` True
+        Left ResponseTimeout -> return ()
         Right () -> expectationFailure "no timeout"
+      diffUTCTime t1 t0 `shouldSatisfy` (< 3)
+      isBroken conn `shouldReturn` False
+      rs <- sql conn "SELECT 42" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [42]
       close conn
 
   describe "TDS 7.3 / 7.4 data types" $ do

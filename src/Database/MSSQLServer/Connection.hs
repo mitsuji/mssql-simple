@@ -349,8 +349,10 @@ connectAny (addr:rest) = do
 connectionTdsVersion :: Connection -> Word32
 connectionTdsVersion = connTdsVersion
 
--- | True when a request on the connection was interrupted (exception or
--- timeout) and the connection can not be used any more.
+-- | True when the connection can not be used any more: an I/O or protocol
+-- error, or a cancelled request (timeout or asynchronous exception) that the
+-- server did not acknowledge in time. A cancelled request alone does not
+-- break the connection.
 isBroken :: Connection -> IO Bool
 isBroken = readIORef . connBroken
 
@@ -405,8 +407,9 @@ data ConnectSettings = ConnectSettings { csHost :: !String
                                        , csApplicationIntent :: !ApplicationIntent
                                          -- | Seconds to wait for the login to complete (including redirects)
                                        , csConnectTimeout :: !(Maybe Int)
-                                         -- | Seconds to wait for each response; the connection is
-                                         -- unusable after a timeout
+                                         -- | Seconds to wait for each response. On a timeout the
+                                         -- request is cancelled ('ResponseTimeout') and the
+                                         -- connection stays usable
                                        , csCommandTimeout :: !(Maybe Int)
                                          -- | TDS version to request ('tdsVersion74' by default)
                                        , csTdsVersion :: !Word32

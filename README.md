@@ -73,15 +73,36 @@ newConnectionPool :: ConnectSettings -> IO (Pool Connection)
 newConnectionPool settings =
   newPool $ defaultPoolConfig (connectWith settings) close 300 10
 
--- Drop the connection when a request on it was interrupted.
+-- Drop the connection only when it is broken.
 withConnection :: Pool Connection -> (Connection -> IO a) -> IO a
 withConnection pool act = mask $ \restore -> do
   (conn, local) <- takeResource pool
-  r <- restore (act conn) `onException` destroyResource pool local conn
-  broken <- isBroken conn
-  if broken then destroyResource pool local conn else putResource local conn
+  let release = do
+        broken <- isBroken conn
+        if broken then destroyResource pool local conn else putResource local conn
+  r <- restore (act conn) `onException` release
+  release
   return r
 ```
+
+### Timeouts and cancellation
+
+A request that is interrupted, by the command timeout (`csCommandTimeout`,
+which throws `ResponseTimeout`) or by an asynchronous exception
+(`System.Timeout.timeout`, `killThread`, `Control.Concurrent.Async.cancel`,
+the request timeout of a web server ...), is cancelled on the server with an
+ATTENTION, and the connection stays usable: the rest of the response is
+discarded in the background and the next request on the connection waits for
+that. Only when the server does not acknowledge the cancellation within 10
+seconds (or on an I/O or protocol error) is the connection closed and marked
+broken (`isBroken`).
+
+```haskell
+r <- timeout 5000000 $ sql conn "SELECT ..."   -- gives up after 5 seconds
+```
+
+A cancelled statement is not rolled back automatically: inside an explicit
+transaction, roll back (`withTransaction` does) or use `SET XACT_ABORT ON`.
 
 `connectWith` retries transient errors (Azure SQL failover and throttling,
 network errors) `csConnectRetryCount` times; `isTransientError` can be used to
