@@ -1,0 +1,6 @@
+packages: .
+
+-- When ms-tds is checked out next to this repository, build against it.
+optional-packages: ../ms-tds-private/ ../ms-tds/
+
+tests: True

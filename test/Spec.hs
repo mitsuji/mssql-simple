@@ -1,2 +1,7 @@
+module Main (main) where
+
+import Test.Hspec
+import qualified ParamSpec
+
 main :: IO ()
-main = putStrLn "Test suite not yet implemented"
+main = hspec $ describe "Param" ParamSpec.spec
