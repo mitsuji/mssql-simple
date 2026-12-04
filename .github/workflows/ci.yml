@@ -110,5 +110,10 @@ jobs:
           done
           exit 1
 
+      - name: Install a test certificate
+        run: |
+          mssql-simple-private/scripts/mssql-test-cert.sh ${{ job.services.mssql.id }} $RUNNER_TEMP/certs
+          echo "MSSQL_CA_FILE=$RUNNER_TEMP/certs/ca.pem" >> $GITHUB_ENV
+
       - name: Integration tests
         run: cabal test mssql-simple-integration --test-show-details=direct

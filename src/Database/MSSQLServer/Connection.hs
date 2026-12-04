@@ -58,7 +58,7 @@ import qualified Network.TLS as TLS
 import Network.HostName (getHostName)
 
 import Database.Tds.Message
-import Database.Tds.Transport (contextNewWith, contextNewStrict, clientParamsTrustServerCertificate, clientParamsValidating)
+import Database.Tds.Transport (contextNewWith, contextNewStrict, clientParamsTrustServerCertificate, clientParamsValidating, clientParamsValidatingWithCA)
 import Database.MSSQLServer.Internal.Socket ( ProtocolError(..), readMessage, readMessageS
                                             , Stream(..), plainStream, tlsStream
                                             , Connection(..), newConnection, ResponseTimeout(..) )
@@ -393,6 +393,8 @@ data ConnectSettings = ConnectSettings { csHost :: !String
                                        , csTrustServerCertificate :: !Bool
                                          -- | Host name expected in the server certificate (defaults to 'csHost')
                                        , csHostNameInCertificate :: !(Maybe String)
+                                         -- | PEM file with additional trusted CA certificates (e.g. a private CA)
+                                       , csCAFile :: !(Maybe FilePath)
                                        , csApplicationName :: !String
                                        , csApplicationIntent :: !ApplicationIntent
                                          -- | Seconds to wait for the login to complete (including redirects)
@@ -418,6 +420,7 @@ defaultConnectSettings =
                   , csEncrypt = EncryptMandatory
                   , csTrustServerCertificate = False
                   , csHostNameInCertificate = Nothing
+                  , csCAFile = Nothing
                   , csApplicationName = mempty
                   , csApplicationIntent = ReadWrite
                   , csConnectTimeout = Just 15
@@ -503,7 +506,9 @@ loginWith cs host sock = do
       certHost = maybe host id $ csHostNameInCertificate cs
       tlsParams strict
         | csTrustServerCertificate cs = return $ alpn strict $ clientParamsTrustServerCertificate host
-        | otherwise = alpn strict <$> clientParamsValidating host (Just certHost)
+        | otherwise = alpn strict <$> case csCAFile cs of
+            Nothing -> clientParamsValidating host (Just certHost)
+            Just f -> clientParamsValidatingWithCA [f] host (Just certHost)
       alpn strict p
         | strict = p { TLS.clientHooks = (TLS.clientHooks p) { TLS.onSuggestALPN = return (Just [BC.pack "tds/8.0"]) } }
         | otherwise = p

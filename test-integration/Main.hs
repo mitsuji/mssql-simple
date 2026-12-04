@@ -4,6 +4,7 @@
 --
 -- Skipped unless MSSQL_HOST is set. Other variables:
 --   MSSQL_PORT (1433), MSSQL_USER (sa), MSSQL_PASSWORD, MSSQL_DATABASE (master)
+--   MSSQL_CA_FILE: CA (PEM) that issued the server certificate; enables the certificate validation tests
 module Main (main) where
 
 import Test.Hspec
@@ -43,12 +44,14 @@ main = do
                                     , connectPassword = pass
                                     , connectDatabase = db
                                     }
+      caFile <- lookupEnv "MSSQL_CA_FILE"
       let settings = (fromConnectInfo info) { csTrustServerCertificate = True }
       hspec $ do
         describe "connect (TDS 7.1, legacy)" $ spec (connect info) info
         describe "connectWith (TDS 7.4)" $ do
           spec (connectWith settings) info
           spec74 settings
+          describe "certificate validation" $ certSpec settings caFile
 
 
 withConnIO :: IO Connection -> (Connection -> IO a) -> IO a
@@ -323,3 +326,33 @@ spec74 settings = do
         map fromOnly rs `shouldBe` [1]
       rs <- sql conn "SELECT COUNT(*), @@TRANCOUNT FROM #v" :: IO [(Int, Int)]
       rs `shouldBe` [(2, 0)]
+
+
+-- | Needs a server whose certificate is issued for MSSQL_HOST by the CA in MSSQL_CA_FILE.
+certSpec :: ConnectSettings -> Maybe FilePath -> Spec
+certSpec settings mca = case mca of
+  Nothing -> it "is skipped (MSSQL_CA_FILE is not set)" $ pendingWith "MSSQL_CA_FILE is not set"
+  Just ca -> do
+    let validating = settings { csTrustServerCertificate = False, csCAFile = Just ca }
+    it "accepts a certificate issued by the trusted CA" $ withConnIO (connectWith validating) $ \conn -> do
+      rs <- sql conn "SELECT 1" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [1]
+    it "rejects a certificate issued by an unknown CA" $ do
+      r <- try $ connectWith settings { csTrustServerCertificate = False }
+      case r of
+        Left (_ :: SomeException) -> return ()
+        Right conn -> close conn >> expectationFailure "connected"
+    it "rejects a certificate for another host name" $ do
+      r <- try $ connectWith validating { csHostNameInCertificate = Just "other.example.com" }
+      case r of
+        Left (_ :: SomeException) -> return ()
+        Right conn -> close conn >> expectationFailure "connected"
+    it "connects with TDS 8.0 strict encryption and a validated certificate" $ do
+      -- SQL Server in docker may refuse strict connections (error 17821) even with a valid certificate
+      r <- try $ connectWith validating { csEncrypt = EncryptStrict }
+      case r of
+        Left (e :: SomeException) -> pendingWith ("the server refused strict encryption: " <> show e)
+        Right conn -> do
+          rs <- sql conn "SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID" :: IO [Only T.Text]
+          close conn
+          map fromOnly rs `shouldBe` ["TRUE"]
