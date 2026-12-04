@@ -148,7 +148,7 @@ instance RpcOutputSet () where
 instance (Data a) => RpcOutputSet (Only a) where
   fromReturnValues [r1] = Only d1
     where
-      !d1 = fromRawBytes (rvTypeInfo r1) (rvRawBytes r1)
+      !d1 = fromRawBytesV (rvTypeInfo r1) (rvRawBytes r1)
   fromReturnValues _ = error "fromReturnValues: List length must be 1"
 
 -- [MEMO] using Template Haskell
@@ -159,7 +159,7 @@ forM [2..30] $ \n -> do
 --instance (Data a1, Data a2) => RpcOutputSet (a1,a2) where
 --  fromReturnValues [r1,r2] = (d1,d2)
 --    where
---      !d1 = fromRawBytes (rvTypeInfo r1) (rvRawBytes r1)
+--      !d1 = fromRawBytesV (rvTypeInfo r1) (rvRawBytes r1)
 --      !d2 = fromRawBytes (rvTypeInfo r2) (rvRawBytes r2)
 --  fromReturnValues _ = error "fromReturnValues: List length must be 2"
 --

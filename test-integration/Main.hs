@@ -16,7 +16,7 @@ import Data.Fixed (Fixed(..))
 import Data.Maybe (fromMaybe)
 import qualified Data.ByteString as B
 import qualified Data.Text as T
-import Data.Time (UTCTime(..), fromGregorian, secondsToDiffTime)
+import Data.Time (UTCTime(..), Day, TimeOfDay(..), LocalTime(..), ZonedTime, fromGregorian, secondsToDiffTime)
 import qualified Data.UUID.Types as UUID
 import System.Environment (lookupEnv)
 import System.Exit (exitSuccess)
@@ -43,18 +43,26 @@ main = do
                                     , connectPassword = pass
                                     , connectDatabase = db
                                     }
-      hspec $ spec info
+      let settings = (fromConnectInfo info) { csTrustServerCertificate = True }
+      hspec $ do
+        describe "connect (TDS 7.1, legacy)" $ spec (connect info) info
+        describe "connectWith (TDS 7.4)" $ do
+          spec (connectWith settings) info
+          spec74 settings
 
 
-withConn :: ConnectInfo -> (Connection -> IO a) -> IO a
-withConn info act = do
-  conn <- connect info
+withConnIO :: IO Connection -> (Connection -> IO a) -> IO a
+withConnIO open act = do
+  conn <- open
   r <- act conn
   close conn
   return r
 
-spec :: ConnectInfo -> Spec
-spec info = do
+withConn :: ConnectInfo -> (Connection -> IO a) -> IO a
+withConn info = withConnIO (connect info)
+
+spec :: IO Connection -> ConnectInfo -> Spec
+spec open info = do
   describe "connect" $ do
     it "logs in with the login packet encrypted (TLS 1.2)" $
       withConn info $ \conn -> do
@@ -80,51 +88,55 @@ spec info = do
         Right _ -> expectationFailure "connected with a wrong password"
 
   describe "sql" $ do
-    it "reads basic types" $ withConn info $ \conn -> do
+    it "reads basic types" $ withConnIO open $ \conn -> do
       [(b,i1,i2,i4,i8)] <- sql conn "SELECT CAST(1 AS bit), CAST(255 AS tinyint), CAST(-32768 AS smallint), CAST(-2147483648 AS int), CAST(-9223372036854775808 AS bigint)"
                            :: IO [(Bool,Int,Int,Int,Integer)]
       (b,i1,i2,i4,i8) `shouldBe` (True,255,-32768,-2147483648,-9223372036854775808)
 
-    it "reads money whose low word has the top bit set" $ withConn info $ \conn -> do
+    it "reads money whose low word has the top bit set" $ withConnIO open $ \conn -> do
       [Only (Money (MkFixed m))] <- sql conn "SELECT CAST(214748.3648 AS money)" :: IO [Only Money]
       m `shouldBe` 2147483648
 
-    it "reads NULL as Nothing" $ withConn info $ \conn -> do
+    it "reads NULL as Nothing" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT CAST(NULL AS int), CAST(NULL AS nvarchar(10))" :: IO [(Maybe Int, Maybe T.Text)]
       rs `shouldBe` [(Nothing, Nothing)]
 
-    it "reads nvarchar including surrogate pairs" $ withConn info $ \conn -> do
+    it "reads nvarchar including surrogate pairs" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT N'\x20BB7\x91CE\x5BB6'" :: IO [Only T.Text]
       map fromOnly rs `shouldBe` ["\x20BB7\x91CE\x5BB6"]
 
-    it "reads a column whose name is longer than 127 characters" $ withConn info $ \conn -> do
+    it "reads a column whose name is longer than 127 characters" $ withConnIO open $ \conn -> do
       let name = T.replicate 128 "c"
       rs <- sql conn ("SELECT 1 AS " <> name) :: IO [Only Int]
       map fromOnly rs `shouldBe` [1]
 
-    it "reads datetime" $ withConn info $ \conn -> do
+    it "reads datetime" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT CAST('2024-02-29T12:34:56.500' AS datetime)" :: IO [Only UTCTime]
       map fromOnly rs `shouldBe` [UTCTime (fromGregorian 2024 2 29) (secondsToDiffTime 45296 + 0.5)]
 
-    it "reads uniqueidentifier" $ withConn info $ \conn -> do
+    it "reads uniqueidentifier" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT CAST('6F9619FF-8B86-D011-B42D-00C04FC964FF' AS uniqueidentifier)" :: IO [Only UUID.UUID]
       map fromOnly rs `shouldBe` [read "6f9619ff-8b86-d011-b42d-00c04fc964ff"]
 
-    it "reads many rows" $ withConn info $ \conn -> do
+    it "sends a request larger than one packet" $ withConnIO open $ \conn -> do
+      rs <- sql conn ("SELECT LEN('" <> T.replicate 20000 "x" <> "')") :: IO [Only Int]
+      map fromOnly rs `shouldBe` [20000]
+
+    it "reads many rows" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT TOP 20000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_objects a CROSS JOIN sys.all_objects b" :: IO [Only Integer]
       length rs `shouldBe` 20000
 
-    it "reads multiple result sets" $ withConn info $ \conn -> do
+    it "reads multiple result sets" $ withConnIO open $ \conn -> do
       (a, b) <- sql conn "SELECT 1; SELECT N'x', 2" :: IO ([Only Int], [(T.Text, Int)])
       (map fromOnly a, b) `shouldBe` ([1], [("x", 2)])
 
-    it "throws QueryError on an SQL error" $ withConn info $ \conn -> do
+    it "throws QueryError on an SQL error" $ withConnIO open $ \conn -> do
       r <- try (sql conn "SELECT * FROM no_such_table" :: IO ())
       case r of
         Left (QueryError (Info n _ _ _ _ _ _)) -> n `shouldBe` 208
         Right _ -> expectationFailure "no error"
 
-    it "throws QueryError for an error followed by another statement" $ withConn info $ \conn -> do
+    it "throws QueryError for an error followed by another statement" $ withConnIO open $ \conn -> do
       r <- try (sql conn "RAISERROR('x', 16, 1); SELECT 2" :: IO ((), [Only Int]))
       case r of
         Left (QueryError (Info n _ _ _ _ _ _)) -> n `shouldBe` 50000
@@ -132,13 +144,13 @@ spec info = do
       rs <- sql conn "SELECT 3" :: IO [Only Int]
       map fromOnly rs `shouldBe` [3]
 
-    it "keeps the connection usable after an SQL error" $ withConn info $ \conn -> do
+    it "keeps the connection usable after an SQL error" $ withConnIO open $ \conn -> do
       _ <- try (sql conn "SELECT 1/0" :: IO [Only Int]) :: IO (Either QueryError [Only Int])
       rs <- sql conn "SELECT 3" :: IO [Only Int]
       map fromOnly rs `shouldBe` [3]
 
   describe "Connection" $ do
-    it "serializes requests from several threads" $ withConn info $ \conn -> do
+    it "serializes requests from several threads" $ withConnIO open $ \conn -> do
       vars <- forM [1..8 :: Int] $ \i -> do
         v <- newEmptyMVar
         _ <- forkIO $ (try (forM [1..20 :: Int] $ \j ->
@@ -151,7 +163,7 @@ spec info = do
           Right rss -> map (map fromOnly) rss `shouldBe` [ [i * 1000 + j] | j <- [1..20] ]
 
   describe "rpc" $ do
-    it "sends decimal parameters with the right scale" $ withConn info $ \conn -> do
+    it "sends decimal parameters with the right scale" $ withConnIO open $ \conn -> do
       forM_ [ ("1.234", decimalVal "@p" 10 (Right (MkFixed 1234 :: Fixed3)))
             ] $ \(expected, p) -> do
         r <- rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT CAST(@p AS nvarchar(40))")
@@ -161,7 +173,7 @@ spec info = do
           RpcResponse _ () [Only (t :: T.Text)] -> t `shouldBe` expected
           RpcResponseError e -> expectationFailure (show e)
 
-    it "sends nvarchar parameters containing surrogate pairs" $ withConn info $ \conn -> do
+    it "sends nvarchar parameters containing surrogate pairs" $ withConnIO open $ \conn -> do
       let s = "a\x20BB7z" :: T.Text
       r <- rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT @s, DATALENGTH(@s)")
                                              , nvarcharVal "" (Just "@s nvarchar(10)")
@@ -171,7 +183,7 @@ spec info = do
         RpcResponse _ () [(t :: T.Text, n :: Int)] -> (t, n) `shouldBe` (s, 8)
         RpcResponseError e -> expectationFailure (show e)
 
-    it "sends money parameters" $ withConn info $ \conn -> do
+    it "sends money parameters" $ withConnIO open $ \conn -> do
       r <- rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT CAST(@m AS nvarchar(40))")
                                              , nvarcharVal "" (Just "@m money")
                                              , moneyVal "@m" (Just (Money (MkFixed 2147483648))) ))
@@ -179,7 +191,7 @@ spec info = do
         RpcResponse _ () [Only (t :: T.Text)] -> t `shouldBe` "214748.36"
         RpcResponseError e -> expectationFailure (show e)
 
-    it "returns RpcResponseError for a failed RPC followed by another" $ withConn info $ \conn -> do
+    it "returns RpcResponseError for a failed RPC followed by another" $ withConnIO open $ \conn -> do
       r <- rpc conn ( RpcQuery ("no_such_proc" :: T.Text) ()
                     , RpcQuery SP_ExecuteSql (nvarcharVal "" (Just "SELECT 1")) )
              :: IO (RpcResponse () (), RpcResponse () [Only Int])
@@ -202,7 +214,7 @@ spec info = do
       map fromOnly rs `shouldBe` [1]
 
   describe "withTransaction" $ do
-    it "rolls back when the action throws" $ withConn info $ \conn -> do
+    it "rolls back when the action throws" $ withConnIO open $ \conn -> do
       sql conn "IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t; CREATE TABLE #t (x int)" :: IO ()
       r <- try $ withTransaction conn $ do
         sql conn "INSERT INTO #t VALUES (1)" :: IO ()
@@ -212,14 +224,14 @@ spec info = do
         Right () -> expectationFailure "no exception"
       rs <- sql conn "SELECT COUNT(*) FROM #t" :: IO [Only Int]
       map fromOnly rs `shouldBe` [0]
-    it "commits when the action succeeds" $ withConn info $ \conn -> do
+    it "commits when the action succeeds" $ withConnIO open $ \conn -> do
       sql conn "IF OBJECT_ID('tempdb..#u') IS NOT NULL DROP TABLE #u; CREATE TABLE #u (x int)" :: IO ()
       withTransaction conn (sql conn "INSERT INTO #u VALUES (1)" :: IO ())
       rs <- sql conn "SELECT COUNT(*) FROM #u" :: IO [Only Int]
       map fromOnly rs `shouldBe` [1]
 
   describe "varbinary" $
-    it "round-trips binary data through a parameter" $ withConn info $ \conn -> do
+    it "round-trips binary data through a parameter" $ withConnIO open $ \conn -> do
       let bs = B.pack [0..255]
       r <- rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT @b")
                                              , nvarcharVal "" (Just "@b varbinary(300)")
@@ -227,3 +239,87 @@ spec info = do
       case r of
         RpcResponse _ () [Only (b :: B.ByteString)] -> b `shouldBe` bs
         RpcResponseError e -> expectationFailure (show e)
+
+
+spec74 :: ConnectSettings -> Spec
+spec74 settings = do
+  let open = connectWith settings
+  describe "connectWith" $ do
+    it "negotiates TDS 7.4 and encrypts the session" $ withConnIO open $ \conn -> do
+      connectionTdsVersion conn `shouldBe` tdsVersion74
+      rs <- sql conn "SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID" :: IO [Only T.Text]
+      map fromOnly rs `shouldBe` ["TRUE"]
+    it "validates the server certificate by default" $ do
+      r <- try $ connectWith settings { csTrustServerCertificate = False }
+      case r of
+        Left (_ :: SomeException) -> return ()
+        Right conn -> close conn >> pendingWith "the server certificate is trusted by this machine"
+    it "reports a wrong password as AuthError" $ do
+      r <- try $ connectWith settings { csAuthentication = SqlPassword "sa" "wrong password" }
+      case r of
+        Left (AuthError _) -> return ()
+        Right _ -> expectationFailure "connected with a wrong password"
+    it "connects with TDS 8.0 strict encryption" $ do
+      r <- try $ connectWith settings { csEncrypt = EncryptStrict }
+      case r of
+        Right conn -> do
+          rs <- sql conn "SELECT 1" :: IO [Only Int]
+          close conn
+          map fromOnly rs `shouldBe` [1]
+        Left e -> pendingWith ("strict encryption is not available: " <> show (e :: SomeException))
+    it "times out a long query and marks the connection broken" $ do
+      conn <- connectWith settings { csCommandTimeout = Just 1 }
+      r <- try (sql conn "WAITFOR DELAY '00:00:03'" :: IO ())
+      case r of
+        Left ResponseTimeout -> isBroken conn `shouldReturn` True
+        Right () -> expectationFailure "no timeout"
+      close conn
+
+  describe "TDS 7.3 / 7.4 data types" $ do
+    it "reads date, time, datetime2 and datetimeoffset" $ withConnIO open $ \conn -> do
+      [(d, t, dt2, dto)] <- sql conn "SELECT CAST('2024-02-29' AS date), CAST('12:34:56.1234567' AS time(7)), CAST('2024-02-29T12:34:56.1234567' AS datetime2(7)), CAST('2024-02-29T12:34:56.123+09:00' AS datetimeoffset(3))"
+                            :: IO [(Day, TimeOfDay, LocalTime, ZonedTime)]
+      d `shouldBe` fromGregorian 2024 2 29
+      t `shouldBe` TimeOfDay 12 34 56.1234567
+      dt2 `shouldBe` LocalTime (fromGregorian 2024 2 29) (TimeOfDay 12 34 56.1234567)
+      show dto `shouldBe` "2024-02-29 12:34:56.123 +0900"
+    it "reads NULL dates" $ withConnIO open $ \conn -> do
+      rs <- sql conn "SELECT CAST(NULL AS date), CAST(NULL AS datetime2)" :: IO [(Maybe Day, Maybe LocalTime)]
+      rs `shouldBe` [(Nothing, Nothing)]
+    it "reads nvarchar(max) / varbinary(max) larger than a packet" $ withConnIO open $ \conn -> do
+      [(t, b)] <- sql conn "SELECT REPLICATE(CAST(N'\x3042' AS nvarchar(max)), 100000), CAST(REPLICATE(CAST('x' AS varchar(max)), 70000) AS varbinary(max))"
+                  :: IO [(T.Text, B.ByteString)]
+      (T.length t, B.length b) `shouldBe` (100000, 70000)
+    it "reads NULL (max) values" $ withConnIO open $ \conn -> do
+      rs <- sql conn "SELECT CAST(NULL AS nvarchar(max)), CAST(NULL AS varbinary(max))" :: IO [(Maybe T.Text, Maybe B.ByteString)]
+      rs `shouldBe` [(Nothing, Nothing)]
+    it "reads xml" $ withConnIO open $ \conn -> do
+      rs <- sql conn "SELECT CAST('<a>1</a>' AS xml)" :: IO [Only T.Text]
+      map fromOnly rs `shouldBe` ["<a>1</a>"]
+    it "reads sql_variant" $ withConnIO open $ \conn -> do
+      [(i, s, n)] <- sql conn "SELECT CAST(CAST(42 AS int) AS sql_variant), CAST(N'abc' AS sql_variant), CAST(NULL AS sql_variant)"
+                     :: IO [(Int, T.Text, Maybe Int)]
+      (i, s, n) `shouldBe` (42, "abc", Nothing)
+    it "reads rows with many NULL columns (NBCROW)" $ withConnIO open $ \conn -> do
+      let cols = T.intercalate ", " [ "CAST(NULL AS int) AS c" <> T.pack (show k) | k <- [1..29 :: Int] ]
+      rs <- sql conn ("SELECT 1 AS c0, " <> cols) :: IO [(Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int, Maybe Int)]
+      length rs `shouldBe` 1
+    it "sends nvarchar(max) parameters" $ withConnIO open $ \conn -> do
+      let s = T.replicate 10000 "\x3042"
+      r <- rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT LEN(@s)")
+                                             , nvarcharVal "" (Just "@s nvarchar(max)")
+                                             , nvarcharMaxVal "@s" (Just s) ))
+      case r of
+        RpcResponse _ () [Only (n :: Int)] -> n `shouldBe` 10000
+        RpcResponseError e -> expectationFailure (show e)
+
+  describe "transactions (TDS 7.2+ transaction descriptor)" $
+    it "runs several statements in an explicit transaction" $ withConnIO open $ \conn -> do
+      sql conn "IF OBJECT_ID('tempdb..#v') IS NOT NULL DROP TABLE #v; CREATE TABLE #v (x int)" :: IO ()
+      withTransaction conn $ do
+        sql conn "INSERT INTO #v VALUES (1)" :: IO ()
+        sql conn "INSERT INTO #v VALUES (2)" :: IO ()
+        rs <- sql conn "SELECT @@TRANCOUNT" :: IO [Only Int]
+        map fromOnly rs `shouldBe` [1]
+      rs <- sql conn "SELECT COUNT(*), @@TRANCOUNT FROM #v" :: IO [(Int, Int)]
+      rs `shouldBe` [(2, 0)]

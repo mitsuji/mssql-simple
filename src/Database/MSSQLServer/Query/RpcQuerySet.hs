@@ -37,6 +37,9 @@ module Database.MSSQLServer.Query.RpcQuerySet ( RpcQuerySet (..)
                                               , ntextVal
                                               , binaryVal
                                               , varbinaryVal
+                                              , varcharMaxVal
+                                              , nvarcharMaxVal
+                                              , varbinaryMaxVal
                                               , imageVal
 
                                               , bitRef
@@ -474,3 +477,17 @@ imageDefRef :: RpcParamName -> Int -> RpcParam (Maybe B.ByteString)
 imageDefRef name len = RpcParamDefRef name (TIImage (fromIntegral len)) Nothing
 
 
+
+
+
+-- | varchar(max) parameter (TDS 7.2 or later: use 'connectWith')
+varcharMaxVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
+varcharMaxVal name v = RpcParamVal name (TIBigVarChar 0xffff (Collation 0x00000000 0x00)) v
+
+-- | nvarchar(max) parameter (TDS 7.2 or later: use 'connectWith')
+nvarcharMaxVal :: RpcParamName -> (Maybe T.Text) -> RpcParam (Maybe T.Text)
+nvarcharMaxVal name v = RpcParamVal name (TINVarChar 0xffff (Collation 0x00000000 0x00)) v
+
+-- | varbinary(max) parameter (TDS 7.2 or later: use 'connectWith')
+varbinaryMaxVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
+varbinaryMaxVal name v = RpcParamVal name (TIBigVarBinary 0xffff) v

@@ -70,6 +70,9 @@ module Database.MSSQLServer.Query (
                                   , ntextVal
                                   , binaryVal
                                   , varbinaryVal
+                                  , varcharMaxVal
+                                  , nvarcharMaxVal
+                                  , varbinaryMaxVal
                                   , imageVal
 
                                   , bitRef
@@ -139,7 +142,7 @@ import Control.Exception (Exception(..),SomeException,throwIO,onException,mask,c
 import Database.Tds.Message
 
 import Database.MSSQLServer.Connection (Connection)
-import Database.MSSQLServer.Internal.Socket (exchange)
+import Database.MSSQLServer.Internal.Socket (exchange, Request(..))
 import Database.MSSQLServer.Query.Only
 import Database.MSSQLServer.Query.Row
 import Database.MSSQLServer.Query.ResultSet
@@ -162,7 +165,7 @@ instance Exception QueryError
 
 sql :: ResultSet a => Connection -> T.Text -> IO a
 sql conn query = do
-  TokenStreams tss <- exchange conn $ CMSqlBatch $ SqlBatch query
+  TokenStreams tss <- exchange conn $ ReqSqlBatch $ SqlBatch query
 
   case parse responseParser tss of
     [] -> fail "sql: failed to parse token streams"
@@ -177,7 +180,7 @@ sql conn query = do
 
 rpc :: (RpcQuerySet a, RpcResponseSet b) => Connection -> a -> IO b
 rpc conn queries = do
-  TokenStreams tss <- exchange conn $ CMRpcRequest $ toRpcRequest queries
+  TokenStreams tss <- exchange conn $ ReqRpc $ toRpcRequest queries
 
   case parse rpcResponseSetParser tss of
     [] -> fail "rpc: failed to parse token streams"

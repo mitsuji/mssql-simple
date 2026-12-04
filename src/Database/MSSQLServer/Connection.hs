@@ -20,6 +20,20 @@ module Database.MSSQLServer.Connection
     , close
     , ProtocolError(..)
     , AuthError(..)
+
+    -- * Connect with settings
+    -- $connectWith
+    , ConnectSettings(..)
+    , defaultConnectSettings
+    , fromConnectInfo
+    , Encrypt(..)
+    , Authentication(..)
+    , ApplicationIntent(..)
+    , connectWith
+    , ConnectTimeout(..)
+    , ResponseTimeout(..)
+    , connectionTdsVersion
+    , isBroken
     ) where
 
 import qualified Network.Socket as Socket
@@ -44,15 +58,18 @@ import qualified Network.TLS as TLS
 import Network.HostName (getHostName)
 
 import Database.Tds.Message
-import Database.Tds.Transport (contextNewWith, clientParamsTrustServerCertificate)
+import Database.Tds.Transport (contextNewWith, contextNewStrict, clientParamsTrustServerCertificate, clientParamsValidating)
 import Database.MSSQLServer.Internal.Socket ( ProtocolError(..), readMessage, readMessageS
                                             , Stream(..), plainStream, tlsStream
-                                            , Connection(..) )
+                                            , Connection(..), newConnection, ResponseTimeout(..) )
 
-import Control.Concurrent.MVar (newMVar)
-import Data.IORef (newIORef)
+import Data.IORef (readIORef)
+import Data.Maybe (listToMaybe, isJust)
+import System.Timeout (timeout)
+import qualified Data.ByteString.Char8 as BC
 
-import Data.Word (Word8,Word32)
+import Data.Word (Word8,Word16,Word32)
+import Data.Bits ((.|.))
 import Data.Int (Int32)
 import Data.Typeable(Typeable)
 
@@ -175,14 +192,7 @@ connectOnSocket ci@(ConnectInfo _ _ _ _ _ encrypt ps _ _ _ _ _ _ _ _ _) mkParams
 
   tdsVer <- validLoginAck login7 tss
 
-  lock <- newMVar ()
-  broken <- newIORef False
-  return Connection { connStream = st
-                    , connPacketSize = ps
-                    , connTdsVersion = tdsVer
-                    , connLock = lock
-                    , connBroken = broken
-                    }
+  newConnection st ps tdsVer Nothing tss
 
 
 
@@ -326,6 +336,296 @@ connectAny (addr:rest) = do
     Left e | null rest -> throwIO (e :: SomeException)
            | otherwise -> connectAny rest
 
+
+
+
+-- | TDS version negotiated with the server (from LOGINACK)
+connectionTdsVersion :: Connection -> Word32
+connectionTdsVersion = connTdsVersion
+
+-- | True when a request on the connection was interrupted (exception or
+-- timeout) and the connection can not be used any more.
+isBroken :: Connection -> IO Bool
+isBroken = readIORef . connBroken
+
+
+
+-- | How the connection is encrypted.
+data Encrypt = -- | TDS 8.0: TLS (1.2 or 1.3) is established before anything else
+               -- (SQL Server 2022 or later, Azure SQL)
+               EncryptStrict
+               -- | The whole session is encrypted (TLS 1.2). Fails if the server
+               -- does not support encryption.
+             | EncryptMandatory
+               -- | Encrypt the whole session if the server requires it,
+               -- otherwise encrypt the login packet only (the server certificate
+               -- is not validated in the latter case). Fails if the server does
+               -- not support encryption at all (unlike Microsoft.Data.SqlClient,
+               -- the login is never sent unencrypted); use 'EncryptOff' for such
+               -- a server.
+             | EncryptOptional
+               -- | No encryption at all (unless the server requires it).
+             | EncryptOff
+             deriving (Show,Eq)
+
+data Authentication = -- | SQL Server authentication: user name and password
+                      SqlPassword !String !String
+                      -- | Microsoft Entra ID access token for
+                      -- @https://database.windows.net/@. The action is run on
+                      -- every connection attempt, so it can refresh the token.
+                    | AccessToken (IO T.Text)
+
+instance Show Authentication where
+  show (SqlPassword u _) = "SqlPassword " <> show u <> " <hidden>"
+  show (AccessToken _) = "AccessToken <action>"
+
+data ApplicationIntent = ReadWrite | ReadOnly
+                       deriving (Show,Eq)
+
+-- | Settings for 'connectWith'. The names follow the connection string
+-- keywords of Microsoft.Data.SqlClient.
+data ConnectSettings = ConnectSettings { csHost :: !String
+                                       , csPort :: !Int
+                                       , csDatabase :: !String
+                                       , csAuthentication :: !Authentication
+                                       , csEncrypt :: !Encrypt
+                                         -- | Do not validate the server certificate (development only)
+                                       , csTrustServerCertificate :: !Bool
+                                         -- | Host name expected in the server certificate (defaults to 'csHost')
+                                       , csHostNameInCertificate :: !(Maybe String)
+                                       , csApplicationName :: !String
+                                       , csApplicationIntent :: !ApplicationIntent
+                                         -- | Seconds to wait for the login to complete (including redirects)
+                                       , csConnectTimeout :: !(Maybe Int)
+                                         -- | Seconds to wait for each response; the connection is
+                                         -- unusable after a timeout
+                                       , csCommandTimeout :: !(Maybe Int)
+                                         -- | TDS version to request ('tdsVersion74' by default)
+                                       , csTdsVersion :: !Word32
+                                       , csPacketSize :: !Word32
+                                       , csLanguage :: !String
+                                         -- | Maximum number of routing redirects to follow (Azure SQL redirect / read-only routing)
+                                       , csMaxRedirects :: !Int
+                                       , csLogin7 :: !(Login7 -> Login7) -- ^ last chance to change LOGIN7 (option flags, collation, ...)
+                                       }
+
+defaultConnectSettings :: ConnectSettings
+defaultConnectSettings =
+  ConnectSettings { csHost = "localhost"
+                  , csPort = 1433
+                  , csDatabase = mempty
+                  , csAuthentication = SqlPassword mempty mempty
+                  , csEncrypt = EncryptMandatory
+                  , csTrustServerCertificate = False
+                  , csHostNameInCertificate = Nothing
+                  , csApplicationName = mempty
+                  , csApplicationIntent = ReadWrite
+                  , csConnectTimeout = Just 15
+                  , csCommandTimeout = Nothing
+                  , csTdsVersion = tdsVersion74
+                  , csPacketSize = 4096
+                  , csLanguage = mempty
+                  , csMaxRedirects = 5
+                  , csLogin7 = id
+                  }
+
+-- | Settings equivalent to the 'ConnectInfo' (but secure by default:
+-- 'EncryptMandatory', certificate validation and TDS 7.4).
+fromConnectInfo :: ConnectInfo -> ConnectSettings
+fromConnectInfo ci =
+  defaultConnectSettings { csHost = connectHost ci
+                         , csPort = maybe 1433 id $ readPort $ connectPort ci
+                         , csDatabase = connectDatabase ci
+                         , csAuthentication = SqlPassword (connectUser ci) (connectPassword ci)
+                         , csApplicationName = connectAppName ci
+                         , csPacketSize = connectPacketSize ci
+                         , csLanguage = connectLanguage ci
+                         , csLogin7 = \l7 -> l7 { l7OptionFlags1 = connectOptionFlags1 ci
+                                                , l7OptionFlags2 = connectOptionFlags2 ci .|. 0x02 -- fODBC: (max) values are not cut at TEXTSIZE 4096
+                                                , l7OptionFlags3 = connectOptionFlags3 ci
+                                                , l7TypeFlags = connectTypeFlags ci .|. l7TypeFlags l7
+                                                , l7TimeZone = connectTimeZone ci
+                                                , l7Collation = connectCollation ci
+                                                , l7ServerName = T.pack $ connectServerName ci
+                                                }
+                         }
+  where
+    readPort p = case reads p of
+      [(n,"")] -> Just n
+      _ -> Nothing
+
+
+-- | The login did not complete within 'csConnectTimeout'.
+data ConnectTimeout = ConnectTimeout
+                    deriving (Show,Typeable)
+instance Exception ConnectTimeout
+
+
+-- | Connect to the server.
+--
+-- Unlike 'connect', the defaults are secure: the whole session is encrypted,
+-- the server certificate is validated against the system certificate store
+-- and TDS 7.4 is requested. Azure SQL Database (including Microsoft Entra ID
+-- access tokens and the Redirect connection policy) is supported.
+connectWith :: ConnectSettings -> IO Connection
+connectWith cs = case csConnectTimeout cs of
+  Nothing -> go (csMaxRedirects cs) (csHost cs) (csPort cs)
+  Just sec -> timeout (sec * 1000000) (go (csMaxRedirects cs) (csHost cs) (csPort cs)) >>= maybe (throwIO ConnectTimeout) return
+  where
+    go redirects host port = do
+      addrs <- resolve host (show port)
+      r <- bracketOnError (connectAny addrs) Socket.close $ \sock -> do
+        r <- loginWith cs host sock
+        case r of
+          Left _ -> Socket.close sock -- routed elsewhere
+          Right _ -> return ()
+        return r
+      case r of
+        Right conn -> return conn
+        Left (host', port')
+          | redirects <= 0 -> throwIO $ ProtocolError "connect: too many redirects"
+          | otherwise -> go (redirects - 1) (T.unpack host') (fromIntegral port')
+
+
+-- | Log in on a connected socket. Left: the server routes the client to
+-- another server.
+loginWith :: ConnectSettings -> String -> Socket -> IO (Either (T.Text, Word16) Connection)
+loginWith cs host sock = do
+  let ps = csPacketSize cs
+      useToken = case csAuthentication cs of
+        AccessToken _ -> True
+        _ -> False
+      encReq = case csEncrypt cs of
+        EncryptStrict -> 0x01
+        EncryptMandatory -> 0x01
+        EncryptOptional -> 0x00
+        EncryptOff -> 0x02
+      certHost = maybe host id $ csHostNameInCertificate cs
+      tlsParams strict
+        | csTrustServerCertificate cs = return $ alpn strict $ clientParamsTrustServerCertificate host
+        | otherwise = alpn strict <$> clientParamsValidating host (Just certHost)
+      alpn strict p
+        | strict = p { TLS.clientHooks = (TLS.clientHooks p) { TLS.onSuggestALPN = return (Just [BC.pack "tds/8.0"]) } }
+        | otherwise = p
+
+  -- TDS 8.0: TLS first
+  preStream <- if csEncrypt cs == EncryptStrict
+               then do ctx <- tlsParams True >>= contextNewStrict sock
+                       TLS.handshake ctx
+                       return $ tlsStream sock ctx
+               else return $ plainStream sock
+
+  let preOpts = [ PLOVersion 8 0 341 0
+                , PLOEncryption encReq
+                , PLOInstopt "MSSQLServer"
+                , PLOMars 0
+                ] <> (if useToken then [PLOFedAuthRequired 0x01] else [])
+  streamSend preStream $ Put.runPut $ putClientMessage ps $ CMPrelogin $ Prelogin preOpts
+  Prelogin resOpts <- readMessageS preStream $ Get.runGetIncremental getServerMessage
+
+  mode <- if csEncrypt cs == EncryptStrict
+          then return Nothing -- already encrypted
+          else do
+            modeEnc <- case [ e | PLOEncryption e <- resOpts ] of
+              e:_ -> return e
+              [] -> throwIO $ ProtocolError "connect: PLOEncryption is necessary"
+            m <- either (throwIO . ProtocolError) return $ negotiateEncryption encReq modeEnc
+            when (csEncrypt cs == EncryptMandatory && m /= EncryptFull) $
+              throwIO $ ProtocolError "connect: the server did not agree to encrypt the session"
+            return $ Just m
+  case [ m | PLOMars m <- resOpts ] of
+    m:_ | m /= 0 -> throwIO $ ProtocolError "connect: Server reported unsupported mars mode"
+    _ -> return ()
+
+  -- LOGIN7
+  hostname <- getHostName
+  (user, pass, features) <- case csAuthentication cs of
+    SqlPassword u p -> return (u, p, [])
+    AccessToken getToken -> do
+      token <- getToken
+      let echo = [ v | PLOFedAuthRequired v <- resOpts ] == [0x01]
+          nonce = listToMaybe [ n | PLONonceOpt n <- resOpts ]
+      return (mempty, mempty, [FeatureExtFedAuth (FedAuthSecurityToken (T.encodeUtf16LE token) nonce) echo])
+  let readOnly = csApplicationIntent cs == ReadOnly
+      login7 = csLogin7 cs $
+               defaultLogin7 { l7TdsVersion = csTdsVersion cs
+                             , l7PacketSize = ps
+                             , l7ClientProgVer = 1
+                             , l7OptionFlags2 = 0x03 -- fLanguage | fODBC (ANSI defaults, TEXTSIZE unlimited, like SqlClient)
+                             , l7TypeFlags = if readOnly then 0x20 else 0x00
+                             , l7CltIntName = T.pack "mssql-simple"
+                             , l7Language = T.pack $ csLanguage cs
+                             , l7ClientHostName = T.pack hostname
+                             , l7AppName = T.pack $ csApplicationName cs
+                             , l7ServerName = T.pack host
+                             , l7UserName = T.pack user
+                             , l7Password = T.pack pass
+                             , l7Database = T.pack $ csDatabase cs
+                             , l7FeatureExt = features
+                             }
+      loginMsg = Put.runPut $ putClientMessage ps $ CMLogin7 login7
+      readLoginResponse st = readMessageS st $ Get.runGetIncremental $ getServerTokenStreams (csTdsVersion cs)
+
+  (st, tss) <- case mode of
+    Nothing -> do -- strict
+      streamSend preStream loginMsg
+      tss <- readLoginResponse preStream
+      return (preStream, tss)
+    Just EncryptNone -> do
+      let st = plainStream sock
+      streamSend st loginMsg
+      tss <- readLoginResponse st
+      return (st, tss)
+    Just EncryptLoginOnly -> do
+      -- the legacy mode: the certificate is not validated
+      ctx <- contextNewWith sock (clientParamsTrustServerCertificate host)
+      TLS.handshake ctx
+      TLS.sendData ctx loginMsg
+      let st = plainStream sock
+      tss <- readLoginResponse st
+      return (st, tss)
+    Just EncryptFull -> do
+      ctx <- contextNewWith sock =<< tlsParams False
+      TLS.handshake ctx
+      let st = tlsStream sock ctx
+      streamSend st loginMsg
+      tss <- readLoginResponse st
+      return (st, tss)
+
+  let TokenStreams ts = tss
+      loginAcks = [ v | TSLoginAck _ v _ _ <- ts ]
+      routes = [ r | TSEnvChange 20 new _ <- ts, Just r <- [routingInfo new] ]
+      packetSize = listToMaybe [ n | TSEnvChange 4 new _ <- ts, [(n,"")] <- [reads (T.unpack (T.decodeUtf16LE new))] ]
+  case (loginAcks, routes) of
+    (_, (port, server):_) -> do
+      -- [MS-TDS 2.2.7.9] the server name may be followed by an instance name
+      let server' = T.takeWhile (/= '\\') server
+      return $ Left (server', port)
+    (ver:_, _) -> do
+      when (useToken && null [ () | TSFeatureExtAck acks <- ts, (0x02, _) <- acks ]) $
+        throwIO $ ProtocolError "connect: the server did not acknowledge the access token (FEDAUTH)"
+      let tmo = (* 1000000) <$> csCommandTimeout cs
+      Right <$> newConnection st (maybe ps id packetSize) ver tmo tss
+    ([], _) -> case [ info | TSError info <- ts ] of
+      info:_ -> throwIO $ AuthError info
+      [] -> throwIO $ ProtocolError "connect: no LOGINACK in the login response"
+
+
+
+-- $connectWith
+-- 'connectWith' is the recommended way to connect. It encrypts the whole
+-- session and validates the server certificate by default.
+--
+-- > let settings = defaultConnectSettings { csHost = "myserver.database.windows.net"
+-- >                                       , csDatabase = "mydb"
+-- >                                       , csAuthentication = SqlPassword "user" "password"
+-- >                                       }
+-- > bracket (connectWith settings) close $ \conn -> ...
+--
+-- With a Microsoft Entra ID access token (e.g. from a managed identity, see
+-- the mssql-simple-entra package):
+--
+-- > settings { csAuthentication = AccessToken getToken }
 
 
 

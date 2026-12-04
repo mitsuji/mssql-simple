@@ -1,17 +1,34 @@
 # Changelog for mssql-simple
 
-## 0.6.1.0
+## 0.7.0.0 (unreleased)
 
-Maintenance release: bug fixes, TLS 1.2 (ms-tds 0.4.1) and GHC 9.2 - 9.12.
-The API is unchanged.
+### New
+- `connectWith` / `ConnectSettings`: secure by default (the whole session is
+  encrypted with TLS 1.2, the server certificate is validated), TDS 7.4,
+  TDS 8.0 strict encryption (`EncryptStrict`), Microsoft Entra ID access
+  tokens (`AccessToken`), Azure SQL redirects, read-only application intent,
+  connect / command timeouts.
+- TDS 7.3 / 7.4 data types: `date`, `time`, `datetime2`, `datetimeoffset`,
+  `(max)` types, `xml`, `sql_variant`; `varcharMaxVal`, `nvarcharMaxVal`,
+  `varbinaryMaxVal` parameters.
+- `connectionTdsVersion`, `isBroken`.
 
-- RPC parameters: the length of nvarchar / nchar values is their UTF-16
-  length (surrogate pairs); values longer than 8000 bytes are rejected
-  instead of wrapping the length; the decimal scale is computed exactly.
-- An error followed by more results (the rest of a batch, or the next RPC
-  of a request) raises QueryError / returns RpcResponseError instead of
-  failing with "failed to parse token streams".
-- Encrypted logins use TLS 1.2 (ms-tds 0.4.1), so current servers accept
-  them.
-- GHC 9.2 - 9.12 (base >= 4.16); a cabal file instead of package.yaml;
-  unit and integration tests (SQL Server 2017 / 2019 / 2022).
+### Changed
+- `Connection` is abstract (the constructor is hidden). A connection can be
+  shared between threads: requests are serialized. An interrupted request
+  marks the connection broken.
+- `connect` (deprecated in favour of `connectWith`) keeps its behaviour, but
+  a server that requires encryption now gets a fully encrypted session, and
+  `connectEncryption` accepts 0x01 (ENCRYPT_ON).
+- `connect` tries every resolved address.
+- `withTransaction` rolls back on asynchronous exceptions too.
+
+### Fixes
+- nvarchar / nchar parameter lengths with surrogate pairs; values longer than
+  8000 bytes are rejected instead of corrupting the request.
+- Decimal parameter scale.
+- Server disconnects and broken responses raise `ProtocolError`.
+
+### Build
+- Requires ms-tds 0.5. Cabal file instead of package.yaml, unit and integration
+  tests, CI (GHC 9.2 - 9.12, SQL Server 2017 / 2019 / 2022).
