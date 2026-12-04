@@ -251,7 +251,7 @@ spec open info = do
       map fromOnly rs `shouldBe` [0]
 
   describe "streaming (foldSql / foldRpc)" $ do
-    let bigQuery n = "SELECT TOP " <> T.pack (show (n :: Int)) <> " CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int), REPLICATE('x', 50) FROM sys.all_objects a CROSS JOIN sys.all_objects b"
+    let bigQuery n = "SELECT TOP " <> T.pack (show (n :: Int)) <> " CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int), REPLICATE(N'x', 50) FROM sys.all_objects a CROSS JOIN sys.all_objects b"
     it "folds over a large result" $ withConnIO open $ \conn -> do
       let n = 300000
       (cnt, total) <- foldSql conn (bigQuery n) (0 :: Int, 0 :: Integer) $ \(c, t) (i, s) ->
