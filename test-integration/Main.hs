@@ -250,6 +250,41 @@ spec open info = do
       rs <- sql conn "SELECT @@TRANCOUNT" :: IO [Only Int]
       map fromOnly rs `shouldBe` [0]
 
+  describe "streaming (foldSql / foldRpc)" $ do
+    let bigQuery n = "SELECT TOP " <> T.pack (show (n :: Int)) <> " CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int), REPLICATE('x', 50) FROM sys.all_objects a CROSS JOIN sys.all_objects b"
+    it "folds over a large result" $ withConnIO open $ \conn -> do
+      let n = 300000
+      (cnt, total) <- foldSql conn (bigQuery n) (0 :: Int, 0 :: Integer) $ \(c, t) (i, s) ->
+        return (c + 1, t + fromIntegral (i :: Int) + fromIntegral (T.length (s :: T.Text)) - 50)
+      cnt `shouldBe` n
+      total `shouldBe` fromIntegral n * fromIntegral (n + 1) `div` 2
+    it "folds over several result sets" $ withConnIO open $ \conn -> do
+      xs <- foldSql conn "SELECT 1; SELECT 2 UNION ALL SELECT 3" [] $ \acc (Only i) -> return ((i :: Int) : acc)
+      reverse xs `shouldBe` [1, 2, 3]
+    it "stops early when the folding function throws, keeping the connection usable" $ withConnIO open $ \conn -> do
+      r <- try $ foldSql conn (bigQuery 300000) (0 :: Int) $ \c (_ :: Int, _ :: T.Text) ->
+        if c >= 1000 then throwIO (ErrorCall "enough") else return (c + 1)
+      case r of
+        Left (ErrorCall m) -> m `shouldBe` "enough"
+        Right _ -> expectationFailure "no exception"
+      rs <- sql conn "SELECT 4" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [4]
+      isBroken conn `shouldReturn` False
+    it "throws QueryError after the rows before the error" $ withConnIO open $ \conn -> do
+      cnt <- newEmptyMVar
+      r <- try $ foldSql conn "SELECT 1 UNION ALL SELECT 2; SELECT * FROM no_such_table" (0 :: Int) $ \c (Only (_ :: Int)) -> return (c + 1)
+      case r of
+        Left (QueryError _) -> putMVar cnt ()
+        Right _ -> expectationFailure "no QueryError"
+      takeMVar cnt
+      rs <- sql conn "SELECT 5" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [5]
+    it "folds over the rows of a parameterized RPC" $ withConnIO open $ \conn -> do
+      xs <- foldRpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT TOP (@n) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) FROM sys.all_objects")
+                                                , nvarcharVal "" (Just "@n int")
+                                                , intVal "@n" (Just (5 :: Int)) )) [] $ \acc (Only i) -> return ((i :: Int) : acc)
+      reverse xs `shouldBe` [1 .. 5]
+
   describe "withTransaction" $ do
     it "rolls back when the action throws" $ withConnIO open $ \conn -> do
       sql conn "IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t; CREATE TABLE #t (x int)" :: IO ()

@@ -85,6 +85,21 @@ withConnection pool act = mask $ \restore -> do
   return r
 ```
 
+### Large results
+
+`sql` and `rpc` read the whole response before converting it. `foldSql` and
+`foldRpc` process the rows as they arrive, with at most a few packets in
+memory:
+
+```haskell
+n <- foldSql conn "SELECT id, name FROM customers" 0 $ \acc (i, name) -> do
+  T.hPutStrLn h (T.pack (show (i :: Int)) <> "," <> name)
+  return (acc + 1 :: Int)
+```
+
+Throwing from the folding function stops the query (it is cancelled, see
+below).
+
 ### Timeouts and cancellation
 
 A request that is interrupted, by the command timeout (`csCommandTimeout`,

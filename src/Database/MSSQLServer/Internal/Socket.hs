@@ -12,11 +12,14 @@ module Database.MSSQLServer.Internal.Socket ( ProtocolError(..)
                                             , newConnection
                                             , Request(..)
                                             , exchange
+                                            , exchangeWith
                                             , ResponseTimeout(..)
                                             ) where
 
 import Control.Concurrent.MVar
 import Control.Concurrent (forkIO)
+import Control.Concurrent.STM
+import Numeric.Natural (Natural)
 import Control.Exception (Exception, SomeException, throwIO, catch, onException, mask, try, finally, toException)
 import Control.Monad (when, unless, void)
 import Data.Bits ((.&.))
@@ -150,33 +153,72 @@ attentionTimeout = 10
 data ExchangeState = Pending   -- ^ the request is not sent yet
                    | Aborted   -- ^ cancelled before the request was sent
                    | Running   -- ^ the request was sent; reading the response
-                   | Finished  -- ^ the response was handed to the caller
+                   | Finished  -- ^ the whole response was read
                    | Cancelled -- ^ an ATTENTION was sent
+
+-- | A token decoder, and whether it has consumed part of a token.
+data TokDec = TokDec !(Get.Decoder (TokenStream, TokenParserState)) !Bool
+
+-- | What the worker hands to the caller.
+data Item = ITokens ![TokenStream]  -- ^ the tokens of one packet
+          | IEnd                    -- ^ end of the response
+          | IError !SomeException
 
 
 -- | Send a request and read the whole response.
 exchange :: Connection -> Request -> IO TokenStreams
-exchange conn req = mask $ \restore -> do
+exchange conn req = exchangeWith conn req $ \next ->
+  let go acc = next >>= maybe (return $ TokenStreams $ concat $ reverse acc) (\ts -> go (ts : acc))
+  in go []
+
+
+-- | Send a request and consume the response as it arrives: the consumer gets
+-- an action that returns the tokens of the next packet, or 'Nothing' at the
+-- end of the response. At most a few packets are buffered, so a large result
+-- does not have to fit in memory.
+--
+-- When the consumer returns before the end of the response, or throws (also
+-- on a command timeout, 'ResponseTimeout', or an asynchronous exception), the
+-- request is cancelled with an ATTENTION and the rest of the response is
+-- discarded in the background; the connection stays usable.
+exchangeWith :: Connection -> Request -> (IO (Maybe [TokenStream]) -> IO a) -> IO a
+exchangeWith conn req consumer = mask $ \restore -> do
   restore $ takeMVar (connLock conn)
   broken <- readIORef (connBroken conn)
   when broken $ do
     putMVar (connLock conn) ()
     throwIO $ ProtocolError "the connection is broken (a previous request could not be completed)"
   state <- newMVar Pending
-  result <- newEmptyMVar
+  queue <- newTBQueueIO queueSize
+  dropping <- newTVarIO False -- set when the caller is gone: drop what the worker delivers
+  ended <- newIORef False
   finished <- newEmptyMVar
   -- the worker owns the lock from here on
-  _ <- forkIO $ worker state result `finally` (putMVar (connLock conn) () >> putMVar finished ())
-  let wait = case connCmdTimeout conn of
-        Nothing -> takeMVar result
-        Just us -> timeout us (takeMVar result) >>= maybe (throwIO ResponseTimeout) return
-  r <- restore wait `onException` forkIO (cancel state finished)
-  either throwIO return r
+  _ <- forkIO $ worker state queue dropping `finally` (putMVar (connLock conn) () >> putMVar finished ())
+  let next = do
+        e <- readIORef ended
+        if e then return Nothing else do
+          let readQ = atomically (readTBQueue queue)
+          item <- case connCmdTimeout conn of
+            Nothing -> readQ
+            Just us -> timeout us readQ >>= maybe (throwIO ResponseTimeout) return
+          case item of
+            ITokens ts -> return (Just ts)
+            IEnd -> writeIORef ended True >> return Nothing
+            IError ex -> writeIORef ended True >> throwIO ex
+      abandon = void $ forkIO (cancel state dropping finished)
+  r <- restore (consumer next) `onException` abandon
+  e <- readIORef ended
+  unless e abandon -- the consumer stopped early
+  return r
   where
     st = connStream conn
     ver = connTdsVersion conn
 
-    worker state result = do
+    deliver queue dropping item = atomically $
+      (readTVar dropping >>= check) `orElse` writeTBQueue queue item
+
+    worker state queue dropping = do
       r <- try $ do
         -- the state is held while sending, so that an ATTENTION follows the
         -- whole request
@@ -192,31 +234,54 @@ exchange conn req = mask $ \restore -> do
                       ReqRpc r' -> CMRpcRequest r'
           streamSend st $ Put.runPut $ putClientMessage (connPacketSize conn) msg
           return (Running, True)
-        if not sent then return Nothing else do
-         ts <- readResponse
-         trackTransaction conn ts
-         cancelled <- modifyMVar state $ \s -> return $ case s of
-           Cancelled -> (Cancelled, True)
-           _ -> (Finished, False)
-         if cancelled
-           then unless (isAttentionAck ts) drain >> return Nothing
-           else return (Just ts)
+        when sent $ do
+          ack <- readResponse (deliver queue dropping . ITokens)
+          cancelled <- modifyMVar state $ \s -> return $ case s of
+            Cancelled -> (Cancelled, True)
+            _ -> (Finished, False)
+          if cancelled
+            then unless ack drain
+            else deliver queue dropping IEnd
       case r of
-        Right (Just ts) -> void $ tryPutMVar result (Right ts)
-        Right Nothing -> void $ tryPutMVar result (Left (toException ResponseTimeout))
-        Left (e :: SomeException) -> do
+        Right () -> return ()
+        Left (ex :: SomeException) -> do
           writeIORef (connBroken conn) True
-          void $ tryPutMVar result (Left e)
+          deliver queue dropping (IError ex)
 
     -- discard responses up to the acknowledgment of the ATTENTION
     drain = do
-      ts <- readResponse
-      trackTransaction conn ts
-      unless (isAttentionAck ts) drain
+      ack <- readResponse (const (return ()))
+      unless ack drain
 
-    readResponse = readMessageC conn $ Get.runGetIncremental $ getServerTokenStreams ver
+    -- Read one response message packet by packet, parsing the tokens as they
+    -- arrive. Returns whether an attention acknowledgment was seen.
+    readResponse emit = goPacket (TokDec (newDecoder (tokenParserState ver)) False) False
+      where
+        newDecoder ps = Get.runGetIncremental (getTokenStream ps)
+        goPacket dec ack = do
+          (pt, eom, payload) <- readMessageC conn (Get.runGetIncremental getPacket)
+          when (pt /= 0x04) $ throwIO $ ProtocolError $ "readResponse: unexpected packet type " <> show pt
+          (dec', toks) <- feed dec payload []
+          let ts = reverse toks
+          unless (null ts) $ do
+            trackTransaction conn (TokenStreams ts)
+            emit ts
+          let ack' = ack || isAttentionAck (TokenStreams ts)
+          if not eom
+            then goPacket dec' ack'
+            else case dec' of
+              TokDec _ False -> return ack'
+              TokDec _ True -> throwIO $ ProtocolError "readResponse: the response ended in the middle of a token"
+        -- push a chunk and collect the completed tokens
+        feed d@(TokDec dec _) bs acc
+          | B.null bs = return (d, acc)
+          | otherwise = case Get.pushChunk dec bs of
+              Get.Done rest _ (t, ps) -> feed (TokDec (newDecoder ps) False) rest (t : acc)
+              dec'@(Get.Partial _) -> return (TokDec dec' True, acc)
+              Get.Fail _ _ err -> throwIO $ ProtocolError $ "readResponse: failed to decode a token: " <> err
 
-    cancel state finished = do
+    cancel state dropping finished = do
+      atomically $ writeTVar dropping True
       sent <- modifyMVar state $ \s -> case s of
         Pending -> return (Aborted, False)
         Running -> do
@@ -237,6 +302,10 @@ exchange conn req = mask $ \restore -> do
 
     ignore :: SomeException -> IO ()
     ignore _ = return ()
+
+-- | Packets buffered between the worker and the consumer.
+queueSize :: Natural
+queueSize = 16
 
 
 -- | A DONE token with the DONE_ATTN status bit.

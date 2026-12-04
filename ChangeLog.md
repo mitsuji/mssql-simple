@@ -14,6 +14,9 @@
 - `connectionTdsVersion`, `isBroken`, `isTransientError`; `connectWith`
   retries transient errors (`csConnectRetryCount`).
 - `csCAFile`: trust a private CA.
+- `foldSql` / `foldRpc`: process the rows of a large result as they arrive
+  (bounded memory). Responses are now read packet by packet for every
+  request.
 - mssql-simple-entra (new package in this repository): managed identity,
   workload identity, service principal and Azure CLI tokens.
 

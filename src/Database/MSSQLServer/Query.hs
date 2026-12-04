@@ -1,5 +1,6 @@
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE BangPatterns #-}
 
 -- |
 -- SQL Server client library implemented in Haskell
@@ -12,7 +13,20 @@
 
 module Database.MSSQLServer.Query (
                                   -- * SQL Text Query
-                                  -- $use_sql
+                                  -- $streaming
+-- 'sql' and 'rpc' read the whole response before converting it. For large
+-- results, 'foldSql' and 'foldRpc' process the rows as they arrive:
+--
+-- > import qualified Data.Text as T
+-- >
+-- > exportCsv :: Connection -> Handle -> IO Int
+-- > exportCsv conn h =
+-- >   foldSql conn "SELECT id, name FROM customers" 0 $ \n (i, name) -> do
+-- >     hPutStrLn h (show (i :: Int) <> "," <> T.unpack name)
+-- >     return (n + 1)
+
+
+-- $use_sql
                                     sql
                                     
                                   -- ** ResultSet
@@ -22,7 +36,12 @@ module Database.MSSQLServer.Query (
                                   , Only (..)
                                   , RowCount (..)
                                   , ReturnStatus (..)
-                                  
+
+                                  -- * Streaming
+                                  -- $streaming
+                                  , foldSql
+                                  , foldRpc
+
                                   -- * RPC Query
                                   -- $use_rpc
                                   , rpc
@@ -137,12 +156,12 @@ import Data.Typeable(Typeable)
 import qualified Data.Text as T
 
 
-import Control.Exception (Exception(..),SomeException,throwIO,onException,mask,catch)
+import Control.Exception (Exception(..),SomeException,throwIO,onException,mask,catch,evaluate)
 
 import Database.Tds.Message
 
 import Database.MSSQLServer.Connection (Connection)
-import Database.MSSQLServer.Internal.Socket (exchange, Request(..))
+import Database.MSSQLServer.Internal.Socket (exchange, exchangeWith, Request(..))
 import Database.MSSQLServer.Query.Only
 import Database.MSSQLServer.Query.Row
 import Database.MSSQLServer.Query.ResultSet
@@ -186,6 +205,51 @@ rpc conn queries = do
     [] -> fail "rpc: failed to parse token streams"
     (x,_):_ -> return x
 
+
+
+-- | Run a SQL batch and fold over the rows of its result sets as they arrive,
+-- without holding the whole result in memory (at most a few packets are
+-- buffered). Every result set must have the row type @r@.
+--
+-- An error in the batch is thrown as 'QueryError' after the end of the
+-- response (rows before it have been folded). When the folding function
+-- throws, or the fold is interrupted by an asynchronous exception, the
+-- request is cancelled and the connection stays usable.
+--
+-- > total <- foldSql conn "SELECT amount FROM orders" 0 $ \acc (Only x) -> return (acc + x)
+foldSql :: Row r => Connection -> T.Text -> a -> (a -> r -> IO a) -> IO a
+foldSql conn query = foldResponse conn $ ReqSqlBatch $ SqlBatch query
+
+-- | Like 'foldSql' for an RPC request, e.g. a parameterized query with
+-- 'SP_ExecuteSql'. Output parameters and return values are ignored.
+foldRpc :: (RpcQuerySet q, Row r) => Connection -> q -> a -> (a -> r -> IO a) -> IO a
+foldRpc conn queries = foldResponse conn $ ReqRpc $ toRpcRequest queries
+
+foldResponse :: Row r => Connection -> Request -> a -> (a -> r -> IO a) -> IO a
+foldResponse conn req z f = exchangeWith conn req $ \next -> go next Nothing Nothing z
+  where
+    go next mcd err !acc = do
+      m <- next
+      case m of
+        Nothing -> maybe (return acc) (throwIO . QueryError) err
+        Just ts -> do
+          (mcd', err', acc') <- steps ts mcd err acc
+          go next mcd' err' acc'
+
+    steps [] mcd err acc = return (mcd, err, acc)
+    steps (t:ts) mcd err !acc = case t of
+      TSColMetaData cmd -> steps ts ((\(ColMetaData x) -> x) <$> cmd) err acc
+      TSRow rcds -> case mcd of
+        Nothing -> fail "foldSql: a row without COLMETADATA"
+        Just mcds -> do
+          r <- evaluate $ fromListOfRawBytes mcds (rawBytes <$> rcds)
+          acc' <- f acc r
+          steps ts mcd err acc'
+      TSError info -> steps ts mcd (maybe (Just info) Just err) acc
+      _ -> steps ts mcd err acc
+
+    rawBytes (RCDOrdinal dt) = dt
+    rawBytes (RCDLarge _ _ dt) = dt
 
 
 -- | Run the action in a transaction.
