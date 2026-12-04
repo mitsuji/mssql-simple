@@ -122,6 +122,7 @@ data Connection = Connection { connStream      :: !Stream
                              , connTxDesc      :: !(IORef Word64) -- ^ current transaction descriptor (TDS 7.2+)
                              , connCmdTimeout  :: !(Maybe Int)    -- ^ microseconds
                              , connLeftover    :: !(IORef B.ByteString) -- ^ received bytes after the last message
+                             , connMsgHandler  :: !(IORef (Info -> IO ())) -- ^ INFO messages (PRINT, RAISERROR with a low severity)
                              }
 
 newConnection :: Stream -> Word32 -> Word32 -> Maybe Int -> TokenStreams -> IO Connection
@@ -130,7 +131,8 @@ newConnection st ps ver tmo loginResponse = do
   broken <- newIORef False
   txDesc <- newIORef 0
   leftover <- newIORef B.empty
-  let conn = Connection st ps ver lock broken txDesc tmo leftover
+  handler <- newIORef (const (return ()))
+  let conn = Connection st ps ver lock broken txDesc tmo leftover handler
   trackTransaction conn loginResponse
   return conn
 
@@ -203,7 +205,11 @@ exchangeWith conn req consumer = mask $ \restore -> do
             Nothing -> readQ
             Just us -> timeout us readQ >>= maybe (throwIO ResponseTimeout) return
           case item of
-            ITokens ts -> return (Just ts)
+            ITokens ts -> do
+              -- INFO messages go to the handler, in the caller's thread
+              h <- readIORef (connMsgHandler conn)
+              mapM_ h [ i | TSInfo i <- ts ]
+              return (Just ts)
             IEnd -> writeIORef ended True >> return Nothing
             IError ex -> writeIORef ended True >> throwIO ex
       abandon = void $ forkIO (cancel state dropping finished)

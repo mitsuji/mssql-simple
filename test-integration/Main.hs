@@ -160,6 +160,12 @@ spec open info = do
       map fromOnly rs `shouldBe` [3]
 
   describe "Connection" $ do
+    it "passes INFO messages to the message handler" $ withConnIO open $ \conn -> do
+      v <- newEmptyMVar
+      setMessageHandler conn (putMVar v)
+      sql conn "PRINT 'hello'" :: IO ()
+      Info _ _ _ msg _ _ _ <- takeMVar v
+      msg `shouldBe` "hello"
     it "serializes requests from several threads" $ withConnIO open $ \conn -> do
       vars <- forM [1..8 :: Int] $ \i -> do
         v <- newEmptyMVar

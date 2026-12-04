@@ -35,6 +35,7 @@ module Database.MSSQLServer.Connection
     , ResponseTimeout(..)
     , connectionTdsVersion
     , isBroken
+    , setMessageHandler
     , isTransientError
     ) where
 
@@ -67,7 +68,7 @@ import Database.MSSQLServer.Internal.Socket ( ProtocolError(..), readMessage, re
                                             , Stream(..), plainStream, tlsStream
                                             , Connection(..), newConnection, ResponseTimeout(..) )
 
-import Data.IORef (readIORef)
+import Data.IORef (readIORef, writeIORef)
 import Data.Maybe (listToMaybe, isJust)
 import System.Timeout (timeout)
 import qualified Data.ByteString.Char8 as BC
@@ -358,6 +359,13 @@ isBroken = readIORef . connBroken
 
 
 
+-- | Receive the INFO messages of the server (@PRINT@, @RAISERROR@ with a
+-- severity of 10 or less, ...) on this connection. The handler runs in the
+-- thread that made the request, while the response is read.
+setMessageHandler :: Connection -> (Info -> IO ()) -> IO ()
+setMessageHandler conn = writeIORef (connMsgHandler conn)
+
+
 -- | How the connection is encrypted.
 data Encrypt = -- | TDS 8.0: TLS (1.2 or 1.3) is established before anything else
                -- (SQL Server 2022 or later, Azure SQL)
@@ -421,6 +429,8 @@ data ConnectSettings = ConnectSettings { csHost :: !String
                                        , csConnectRetryCount :: !Int
                                          -- | Seconds between the retries
                                        , csConnectRetryInterval :: !Int
+                                         -- | INFO messages of the server ('setMessageHandler')
+                                       , csOnMessage :: !(Info -> IO ())
                                        , csLogin7 :: !(Login7 -> Login7) -- ^ last chance to change LOGIN7 (option flags, collation, ...)
                                        }
 
@@ -444,6 +454,7 @@ defaultConnectSettings =
                   , csMaxRedirects = 5
                   , csConnectRetryCount = 2
                   , csConnectRetryInterval = 5
+                  , csOnMessage = const (return ())
                   , csLogin7 = id
                   }
 
@@ -650,7 +661,9 @@ loginWith cs host sock = do
       when (useToken && null [ () | TSFeatureExtAck acks <- ts, (0x02, _) <- acks ]) $
         throwIO $ ProtocolError "connect: the server did not acknowledge the access token (FEDAUTH)"
       let tmo = (* 1000000) <$> csCommandTimeout cs
-      Right <$> newConnection st (maybe ps id packetSize) ver tmo tss
+      conn <- newConnection st (maybe ps id packetSize) ver tmo tss
+      setMessageHandler conn (csOnMessage cs)
+      return (Right conn)
     ([], _) -> case [ info | TSError info <- ts ] of
       info:_ -> throwIO $ AuthError info
       [] -> throwIO $ ProtocolError "connect: no LOGINACK in the login response"
