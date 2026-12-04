@@ -125,6 +125,7 @@ defaultConnectInfo =
                  }
 
                    
+{-# DEPRECATED connect "connect encrypts only the login packet and does not validate the server certificate; use connectWith (fromConnectInfo info)" #-}
 connect :: ConnectInfo -> IO Connection
 connect ci@(ConnectInfo host port _ _ _ _ _ _ _ _ _ _ _ _ _ _) = do
   addrs <- resolve host port
@@ -200,6 +201,7 @@ connectOnSocket ci@(ConnectInfo _ _ _ _ _ encrypt ps _ _ _ _ _ _ _ _ _) mkParams
 
 
 
+{-# DEPRECATED connectWithoutEncryption "use connectWith with csEncrypt = EncryptOff" #-}
 connectWithoutEncryption :: ConnectInfo -> IO Connection
 connectWithoutEncryption ci = connect $ ci {connectEncryption = 0x02}
 
