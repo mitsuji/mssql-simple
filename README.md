@@ -8,6 +8,106 @@ This is a Haskell implementation of client library for Microsoft SQL Server.
 https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
 
 
+## Connecting
+
+`connectWith` is the recommended way to connect (since 0.7). The whole session
+is encrypted (TLS 1.2, or TLS 1.3 with TDS 8.0 strict mode), the server
+certificate is validated and TDS 7.4 is used.
+
+```haskell
+{-# LANGUAGE OverloadedStrings #-}
+import Control.Exception (bracket)
+import Database.MSSQLServer.Connection
+import Database.MSSQLServer.Query
+
+main :: IO ()
+main = do
+  let settings = defaultConnectSettings { csHost = "localhost"
+                                        , csDatabase = "master"
+                                        , csAuthentication = SqlPassword "sa" "password"
+                                        -- a development server with a self-signed certificate:
+                                        , csTrustServerCertificate = True
+                                        }
+  bracket (connectWith settings) close $ \conn -> do
+    rs <- sql conn "SELECT 2 + 2" :: IO [Only Int]
+    print rs
+```
+
+`connect` / `ConnectInfo` still work as before (TDS 7.1, only the login packet
+is encrypted, the certificate is not validated) and are kept for compatibility.
+
+### Azure SQL Database with a managed identity
+
+The `mssql-simple-entra` package (in this repository) gets Microsoft Entra ID
+access tokens: managed identity (Azure Container Apps, App Service,
+Functions, VMs, AKS), workload identity, service principal, Azure CLI.
+
+```haskell
+import Database.MSSQLServer.Entra
+
+main = do
+  auth <- entraAuthentication defaultCredential  -- tokens are cached and refreshed
+  let settings = defaultConnectSettings { csHost = "myserver.database.windows.net"
+                                        , csDatabase = "mydb"
+                                        , csAuthentication = auth
+                                        }
+  ...
+```
+
+On Container Apps, enable a managed identity for the app, create a database
+user for it (`CREATE USER [my-app] FROM EXTERNAL PROVIDER;` plus roles) and set
+`AZURE_CLIENT_ID` when the identity is user-assigned. Both the Proxy and the
+Redirect connection policies are supported.
+
+### Sharing connections
+
+A `Connection` can be used from several threads (requests are serialized).
+For a web application, use a pool, e.g. with
+[resource-pool](https://hackage.haskell.org/package/resource-pool):
+
+```haskell
+import Control.Exception (mask, onException)
+import Data.Pool
+
+newConnectionPool :: ConnectSettings -> IO (Pool Connection)
+newConnectionPool settings =
+  newPool $ defaultPoolConfig (connectWith settings) close 300 10
+
+-- Drop the connection when a request on it was interrupted.
+withConnection :: Pool Connection -> (Connection -> IO a) -> IO a
+withConnection pool act = mask $ \restore -> do
+  (conn, local) <- takeResource pool
+  r <- restore (act conn) `onException` destroyResource pool local conn
+  broken <- isBroken conn
+  if broken then destroyResource pool local conn else putResource local conn
+  return r
+```
+
+`connectWith` retries transient errors (Azure SQL failover and throttling,
+network errors) `csConnectRetryCount` times; `isTransientError` can be used to
+retry your own operations.
+
+### Supported servers
+
+SQL Server 2008 or later (TDS 7.3 / 7.4), Azure SQL Database, Azure SQL
+Managed Instance. Tested with SQL Server 2017, 2019, 2022.
+
+GHC 9.2 - 9.12.
+
+### Tests
+
+```
+cabal test mssql-simple-test mssql-simple-entra-test
+MSSQL_HOST=localhost MSSQL_PASSWORD=... cabal test mssql-simple-integration
+```
+
+The integration tests need a SQL Server, e.g.
+`docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=... -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest`.
+`scripts/mssql-test-cert.sh` installs a certificate from a throw-away CA into
+the container; set `MSSQL_CA_FILE` to the CA to run the certificate validation
+tests too.
+
+
 ## Related projects
 
 * [mssql-simple-example](https://github.com/mitsuji/mssql-simple-example)
@@ -25,7 +125,9 @@ https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
 
 * Implemented only with Haskell (Independent of other languages ​​and environments)
 
-* Supports encryption at login
+* Supports encryption of the whole session (TLS 1.2 / TDS 8.0) with certificate validation
+
+* Supports Microsoft Entra ID (Azure AD) access tokens
 
 * Supports simultaneous acquisition of multiple record sets
 
@@ -33,28 +135,13 @@ https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
 
 * Supports Transaction
 
-* 7.1 Revision 1 (SQL Server 2000 SP1 and later)
-
-* Tested with SQL Server 2008 R2, SQL Server 2014
+* TDS 7.4 (connectWith) and TDS 7.1 (connect)
 
 
 
 ## Todo
 
-* Write tests
-  * Write general tests
-  
-
-* ETC
-  * Encrypt entire connection support
-  * Mars support
-  * SSPI support
-  * FedAuth support
-  * TDS protocol versions other than 7.1
-
-  * Bulk Load  
-    https://docs.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/88176081-df75-4b24-bcfb-4c16ff03cbfa
-
-  * Distributed Transaction  
-    https://docs.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/b4b78564-5440-4fc0-b5ef-c9e1925aaefe
-
+* Mars support
+* SSPI (Windows / Kerberos) authentication
+* Bulk Load
+* Distributed Transaction

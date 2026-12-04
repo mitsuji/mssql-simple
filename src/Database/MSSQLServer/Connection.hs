@@ -1,5 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE DeriveDataTypeable #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- |
 -- SQL Server client library implemented in Haskell
@@ -34,6 +35,7 @@ module Database.MSSQLServer.Connection
     , ResponseTimeout(..)
     , connectionTdsVersion
     , isBroken
+    , isTransientError
     ) where
 
 import qualified Network.Socket as Socket
@@ -52,7 +54,9 @@ import qualified Data.Binary.Put as Put
 import qualified Data.Binary.Get as Get
 
 import Control.Monad (when)
-import Control.Exception (Exception(..),SomeException,throwIO,try,bracketOnError)
+import Control.Exception (Exception(..),SomeException,IOException,throwIO,try,bracketOnError)
+import Control.Concurrent (threadDelay)
+import Data.List (isInfixOf)
 
 import qualified Network.TLS as TLS
 import Network.HostName (getHostName)
@@ -408,6 +412,10 @@ data ConnectSettings = ConnectSettings { csHost :: !String
                                        , csLanguage :: !String
                                          -- | Maximum number of routing redirects to follow (Azure SQL redirect / read-only routing)
                                        , csMaxRedirects :: !Int
+                                         -- | Retries of the login on transient errors (Azure SQL failover, throttling, network)
+                                       , csConnectRetryCount :: !Int
+                                         -- | Seconds between the retries
+                                       , csConnectRetryInterval :: !Int
                                        , csLogin7 :: !(Login7 -> Login7) -- ^ last chance to change LOGIN7 (option flags, collation, ...)
                                        }
 
@@ -429,6 +437,8 @@ defaultConnectSettings =
                   , csPacketSize = 4096
                   , csLanguage = mempty
                   , csMaxRedirects = 5
+                  , csConnectRetryCount = 2
+                  , csConnectRetryInterval = 5
                   , csLogin7 = id
                   }
 
@@ -471,7 +481,32 @@ instance Exception ConnectTimeout
 -- and TDS 7.4 is requested. Azure SQL Database (including Microsoft Entra ID
 -- access tokens and the Redirect connection policy) is supported.
 connectWith :: ConnectSettings -> IO Connection
-connectWith cs = case csConnectTimeout cs of
+connectWith cs = retry (csConnectRetryCount cs)
+  where
+    retry n = do
+      r <- try (connectWithOnce cs)
+      case r of
+        Right conn -> return conn
+        Left e | n > 0 && isTransientError e -> do
+                   threadDelay (csConnectRetryInterval cs * 1000000)
+                   retry (n - 1)
+               | otherwise -> throwIO e
+
+-- | Errors worth retrying: Azure SQL transient errors (failover, throttling,
+-- database not available yet), timeouts and network errors.
+isTransientError :: SomeException -> Bool
+isTransientError e
+  | Just (AuthError (Info n _ _ _ _ _ _)) <- fromException e = n `elem` transientErrorNumbers
+  | Just (ConnectTimeout) <- fromException e = True
+  | Just (_ :: IOException) <- fromException e = True
+  | Just (ProtocolError msg) <- fromException e = "closed" `isInfixOf` msg
+  | Just (_ :: TLS.TLSException) <- fromException e = False -- certificate errors etc.
+  | otherwise = False
+  where
+    transientErrorNumbers = [4060, 4221, 10928, 10929, 40197, 40501, 40613, 42108, 42109, 49918, 49919, 49920, 233, 64, 10053, 10054, 10060]
+
+connectWithOnce :: ConnectSettings -> IO Connection
+connectWithOnce cs = case csConnectTimeout cs of
   Nothing -> go (csMaxRedirects cs) (csHost cs) (csPort cs)
   Just sec -> timeout (sec * 1000000) (go (csMaxRedirects cs) (csHost cs) (csPort cs)) >>= maybe (throwIO ConnectTimeout) return
   where
