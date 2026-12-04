@@ -1,6 +1,8 @@
 # Changelog for mssql-simple
 
-## 0.7.0.0 (unreleased)
+## 0.7.0.0
+
+SQL Server 2022 / Azure SQL support with TDS 7.4 (requires ms-tds 0.5).
 
 ### New
 - `connectWith` / `ConnectSettings`: secure by default (the whole session is
@@ -19,6 +21,7 @@
   IP address or through a tunnel. It applies to `csHost` only: after a
   redirect the certificate is checked against the new host. SNI is not sent
   for an IP address.
+- INFO messages (`PRINT`, ...) of the server: `setMessageHandler`, `csOnMessage`.
 - `foldSql` / `foldRpc`: process the rows of a large result as they arrive
   (bounded memory). Responses are now read packet by packet for every
   request.
@@ -44,11 +47,25 @@
 - `withTransaction` rolls back on asynchronous exceptions too.
 
 ### Fixes
-- nvarchar / nchar parameter lengths with surrogate pairs; values longer than
-  8000 bytes are rejected instead of corrupting the request.
-- Decimal parameter scale.
 - Server disconnects and broken responses raise `ProtocolError`.
+- A parameter that cannot be encoded (too long, out of range) raises an
+  error without making the connection unusable.
 
 ### Build
-- Requires ms-tds 0.5. Cabal file instead of package.yaml, unit and integration
-  tests, CI (GHC 9.2 - 9.12, SQL Server 2017 / 2019 / 2022).
+- Requires ms-tds 0.5.
+
+## 0.6.1.0
+
+Maintenance release: bug fixes, TLS 1.2 (ms-tds 0.4.1) and GHC 9.2 - 9.12.
+The API is unchanged.
+
+- RPC parameters: the length of nvarchar / nchar values is their UTF-16
+  length (surrogate pairs); values longer than 8000 bytes are rejected
+  instead of wrapping the length; the decimal scale is computed exactly.
+- An error followed by more results (the rest of a batch, or the next RPC
+  of a request) raises QueryError / returns RpcResponseError instead of
+  failing with "failed to parse token streams".
+- Encrypted logins use TLS 1.2 (ms-tds 0.4.1), so current servers accept
+  them.
+- GHC 9.2 - 9.12 (base >= 4.16); a cabal file instead of package.yaml;
+  unit and integration tests (SQL Server 2017 / 2019 / 2022).
