@@ -168,11 +168,31 @@ withTransactionLevel :: IsolationLevel -> Connection -> IO a -> IO a
 - **既定に戻す理由：** 分離レベルはセッションに残るので、戻さないとプールで次にその接続を使う処理に引き継がれてしまうためです。
 - **既存の関数：** `withTransaction` は変えません。
 
-## 7. 今回は入れないもの
+## 7. 追加: 出力パラメータと TVP（2026-12-04）
 
-ストアドプロシージャの出力パラメータを簡単に扱う API、TVP（テーブル値パラメータ）、Bulk Copy、名前による列の取り出し、`varchar` 列の `Text` 変換（照合順序に応じたもの）は今回入れません。いずれも、必要になった時点で別の作業として扱います。
+```haskell
+callProc           :: Connection -> Text -> [Param] -> (Results -> IO a) -> IO (a, Outputs)
+callProc_          :: Connection -> Text -> [Param] -> IO Outputs
+executeWithOutputs :: Connection -> Text -> [Param] -> IO (Int64, Outputs)
+output             :: ToParam a => Text -> a -> Param         -- 初期値つきの出力パラメータ
+outputValue        :: FromField a => Outputs -> Text -> IO a  -- 名前は @ の有無・大文字小文字を問わない
+returnStatus       :: Outputs -> Maybe Int
 
-## 8. 確認していただきたい論点
+tvp   :: ToRow r => Text -> [r] -> Table    -- "@ids" =: tvp "dbo.IdList" rows
+class ToRow a                               -- タプル、Only、deriving (Generic, ToRow)
+```
+
+- **ストアドプロシージャ：** `callProc` は名前で RPC を送ります（`sp_executesql` を経由しない）。結果セットは `queryMultiple` と同じく `nextResult` / `foldResult` で読みます。
+- **出力パラメータの型：** 初期値の型から決まります（`Int32` なら `int`）。`Text` は初期値が 4000 文字以内なら `nvarchar(4000)` なので、それより長い値を返すパラメータには長い初期値を渡すか `nvarchar(max)` 用の型を今後追加します。
+- **`sp_executesql` の出力パラメータ：** `executeWithOutputs` で読めます（宣言に `OUTPUT` を付けます）。
+- **TVP の列の型：** Haskell の型から決まります。文字列・バイナリの列は、どれかの行の値が長ければ `(max)` にします。空の表も送れます。
+- **型名：** `dbo.IdList`、`[dbo].[IdList]`、`IdList` を受け付けます。プロシージャを呼ぶときは空でもよく、その場合サーバーがパラメータの型を使います。`sp_executesql` では必須です（宣言に `READONLY` を付けます）。
+
+## 8. 今回は入れないもの
+
+Bulk Copy、名前による列の取り出し、`varchar` 列の `Text` 変換（照合順序に応じたもの）は今回入れません。いずれも、必要になった時点で別の作業として扱います。
+
+## 9. 確認していただきたい論点（確定済み）
 
 1. **関数名：** postgresql-simple に合わせて `query`、`execute`、`fold` にする案です。既存の `sql`、`rpc` とは衝突しません。ただし、利用者のコードと名前がぶつかる可能性はあります。別名（`sqlQuery` など）にするか、別モジュール（`Database.MSSQLServer.Simple` など）に分ける手もあります。
 2. **置き場所：** `Database.MSSQLServer.Query` から一緒に公開する案です。上の 1 で別モジュールにするなら、そちらに置きます。

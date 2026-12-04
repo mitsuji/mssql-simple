@@ -96,6 +96,28 @@ rename conn i name =
   (`PRINT`) go to `setMessageHandler` / `csOnMessage`.
 * `withTransactionLevel Serializable conn action`.
 
+### Stored procedures, output parameters, table-valued parameters
+
+```haskell
+-- CREATE PROCEDURE dbo.AddCustomer @name nvarchar(50), @id int OUTPUT AS ...
+out <- callProc_ conn "dbo.AddCustomer" ["@name" =: name, output "@id" (0 :: Int32)]
+newId <- outputValue out "@id" :: IO Int32
+print (returnStatus out)          -- RETURN n
+
+-- result sets of a procedure: callProc conn name params (\results -> nextResult results)
+
+-- CREATE TYPE dbo.IdList AS TABLE (id int)
+cs <- query conn "SELECT c.* FROM customers c JOIN @ids i ON c.id = i.id"
+        ["@ids" =: tvp "dbo.IdList" (map Only ids)] :: IO [Customer]
+```
+
+* `callProc` calls a procedure by name (an RPC); its result sets are read
+  like those of `queryMultiple`, and the output parameters and the return
+  status come back as `Outputs`. `executeWithOutputs` reads the output
+  parameters of a statement (`SELECT @n = COUNT(*) ...`).
+* `tvp` takes tuples, `Only`, or records with `deriving (Generic, ToRow)`.
+  The type name can be empty when calling a procedure.
+
 The original `sql` / `rpc` functions are unchanged.
 
 ### Sharing connections

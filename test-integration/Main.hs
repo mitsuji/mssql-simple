@@ -424,6 +424,10 @@ spec74 settings = do
 data Customer = Customer { cId :: Int, cName :: T.Text, cEmail :: Maybe T.Text, cCreated :: LocalTime }
   deriving (Show, Eq, Generic, FromRow)
 
+-- a row of the table type dbo.mss_test_items, and of the result
+data Item = Item { itemId :: Int32, itemName :: T.Text, itemAmount :: Maybe (Fixed E2) }
+  deriving (Show, Eq, Generic, ToRow, FromRow)
+
 -- | The query API on TDS 7.1: types without the TDS 7.2+ ones.
 querySpec71 :: IO Connection -> Spec
 querySpec71 open = do
@@ -468,6 +472,56 @@ querySpec open = do
     [(k, l, m, nul)] <- query conn "SELECT @k, @l, @m, @n"
       [ "@k" =: (12.34 :: Fixed E2), "@l" =: uuid, "@m" =: ("plain string" :: String), "@n" =: (Nothing :: Maybe Int) ]
     (k, l, m, nul) `shouldBe` (12.34 :: Fixed E2, uuid, "plain string" :: String, Nothing :: Maybe Int)
+
+  it "calls a stored procedure with output parameters and a return status" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn $ "CREATE OR ALTER PROCEDURE dbo.mss_test_out @a int, @b int OUTPUT, @s nvarchar(50) OUTPUT, @n int OUTPUT AS "
+                      <> "BEGIN SET @b = @a + @b; SET @s = @s + N'!'; SET @n = NULL; SELECT @a AS a; RETURN 7 END"
+    (rows, out) <- callProc conn "dbo.mss_test_out"
+                     [ "@a" =: (2 :: Int32), output "@b" (40 :: Int32), output "@s" ("hi" :: T.Text)
+                     , output "@n" (Just (1 :: Int32)) ] nextResult
+    map fromOnly (rows :: [Only Int32]) `shouldBe` [2]
+    b <- outputValue out "@b"
+    b `shouldBe` (42 :: Int32)
+    sv <- outputValue out "s"   -- without the @
+    sv `shouldBe` ("hi!" :: T.Text)
+    nv <- outputValue out "@n"
+    nv `shouldBe` (Nothing :: Maybe Int32)
+    returnStatus out `shouldBe` Just 7
+    r <- try (outputValue out "@missing" :: IO Int)
+    case r of
+      Left (_ :: ConversionError) -> return ()
+      Right _ -> expectationFailure "no error"
+    -- Int (bigint) for an int parameter
+    out2 <- callProc_ conn "dbo.mss_test_out" ["@a" =: (1 :: Int), output "@b" (1 :: Int), output "@s" (Nothing :: Maybe T.Text), output "@n" (0 :: Int)]
+    b2 <- outputValue out2 "@b"
+    b2 `shouldBe` (2 :: Int)
+    _ <- execute_ conn "DROP PROCEDURE dbo.mss_test_out"
+    return ()
+
+  it "reads output parameters of sp_executesql" $ withConnIO open $ \conn -> do
+    (n, out) <- executeWithOutputs conn "SELECT @x = @a * 2, @t = SYSDATETIME()" ["@a" =: (21 :: Int), output "@x" (0 :: Int), output "@t" (Nothing :: Maybe LocalTime)]
+    x <- outputValue out "@x"
+    x `shouldBe` (42 :: Int)
+    t <- outputValue out "@t" :: IO (Maybe LocalTime)
+    t `shouldSatisfy` (/= Nothing)
+    n `shouldBe` 1
+
+  it "sends table-valued parameters" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "IF TYPE_ID('dbo.mss_test_items') IS NULL CREATE TYPE dbo.mss_test_items AS TABLE (id int, name nvarchar(max), amount decimal(10,2) NULL)"
+    let items = [Item 1 "a" (Just 1.5), Item 2 (T.replicate 5000 "x") Nothing, Item 3 "\x3042" (Just 0)]
+    rs <- query conn "SELECT id, name, amount FROM @items ORDER BY id" ["@items" =: tvp "dbo.mss_test_items" items]
+    rs `shouldBe` items
+    -- tuples, an empty table, [schema].[name]
+    [Only c] <- query conn "SELECT COUNT(*) FROM @t" ["@t" =: tvp "[dbo].[mss_test_items]" ([] :: [(Int32, T.Text, Maybe (Fixed E2))])]
+    c `shouldBe` (0 :: Int)
+    [Only s] <- query conn "SELECT SUM(id) FROM @t" ["@t" =: tvp "dbo.mss_test_items" [(10 :: Int, "a" :: T.Text, Just (1 :: Fixed E2)), (20, "b", Nothing)]]
+    s `shouldBe` (30 :: Int)
+    -- a stored procedure, without the type name
+    _ <- execute_ conn "CREATE OR ALTER PROCEDURE dbo.mss_test_tvp @items dbo.mss_test_items READONLY AS SELECT COUNT(*), SUM(amount) FROM @items"
+    ([(n, total)], _) <- callProc conn "dbo.mss_test_tvp" ["@items" =: tvp "" items] nextResult
+    (n, total) `shouldBe` (3 :: Int, Just (1.5 :: Fixed E2))
+    _ <- execute_ conn "DROP PROCEDURE dbo.mss_test_tvp"
+    return ()
 
   it "returns the first result set and discards the others" $ withConnIO open $ \conn -> do
     rs <- query_ conn "SELECT 1; SELECT 2" :: IO [Only Int]

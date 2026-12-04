@@ -9,10 +9,14 @@ module Database.MSSQLServer.Query.Param ( Param (..)
                                         , ParamValue (..)
                                         , ToParam (..)
                                         , (=:)
+                                        , output
                                         , Varchar (..)
+                                        , Table (..)
+                                        , tvpTypeName
                                         , sqlTypeName
                                         , paramDeclarations
                                         , executeSqlRequest
+                                        , procedureRequest
                                         ) where
 
 import qualified Data.ByteString as B
@@ -30,12 +34,16 @@ import Data.Word (Word8)
 import Database.Tds.Message
 
 
--- | A named parameter: name (with the @\@@), SQL type and value.
-data Param = Param !T.Text !TypeInfo !RawBytes
+-- | A named parameter: name (with the @\@@), whether it is an output
+-- parameter, and its value.
+data Param = Param !T.Text !Bool !ParamValue
            deriving (Show)
 
--- | The SQL type and the encoded value of a parameter.
+-- | The SQL type and the encoded value of a parameter, or a table
+-- (table-valued parameter).
 data ParamValue = ParamValue !TypeInfo !RawBytes
+                | TableValue !T.Text ![TypeInfo] ![[RawBytes]]  -- ^ table type, column types, rows
+                deriving (Show)
 
 -- | Haskell values that can be sent as parameters.
 class ToParam a where
@@ -46,7 +54,17 @@ class ToParam a where
 infixr 1 =:
 -- | A parameter: @"\@id" =: (42 :: Int)@.
 (=:) :: ToParam a => T.Text -> a -> Param
-name =: v = let ParamValue ti rb = toParamValue v in Param name ti rb
+name =: v = Param name False (toParamValue v)
+
+infixr 1 `output`
+-- | An output parameter, with its initial value (which also gives its SQL
+-- type): @output "\@id" (0 :: Int32)@, @output "\@name" (Nothing :: Maybe Text)@.
+-- Read the value with 'Database.MSSQLServer.Query.outputValue'.
+--
+-- A 'T.Text' output parameter is @nvarchar(4000)@ unless the initial value
+-- is longer.
+output :: ToParam a => T.Text -> a -> Param
+output name v = Param name True (toParamValue v)
 
 
 -- | A @varchar@ parameter (bytes in the database's code page). 'T.Text' and
@@ -169,6 +187,25 @@ instance ToParam ZonedTime where
   nullParamValue _ = null' (TIDateTimeOffset 7)
 
 
+-- | A table-valued parameter: the name of the table type and the rows
+-- ('Database.MSSQLServer.Query.tvp').
+data Table = Table !T.Text ![TypeInfo] ![[RawBytes]]
+
+instance ToParam Table where
+  toParamValue (Table n tis rows) = TableValue n tis rows
+  nullParamValue _ = error "a table-valued parameter cannot be NULL (send an empty table)"
+
+-- | @dbo.IdList@, @[dbo].[IdList]@, @IdList@: (database, schema, type name);
+-- the database is always empty.
+tvpTypeName :: T.Text -> TvpTypeName
+tvpTypeName n = case map unbracket (T.splitOn "." n) of
+  [t] -> TvpTypeName "" "" t
+  [sc, t] -> TvpTypeName "" sc t
+  parts -> TvpTypeName "" (last (init parts)) (last parts)
+  where
+    unbracket p = maybe p id (T.stripPrefix "[" p >>= T.stripSuffix "]")
+
+
 fixedScale :: forall a proxy. HasResolution a => proxy a -> Word8
 fixedScale _ = digits (resolution (Proxy :: Proxy a))
   where
@@ -207,9 +244,12 @@ sqlTypeName ti = case ti of
     showT :: Show x => x -> T.Text
     showT = T.pack . show
 
--- | @\@a bigint, \@b nvarchar(4000)@
+-- | @\@a bigint, \@b nvarchar(4000) OUTPUT, \@t dbo.IdList READONLY@
 paramDeclarations :: [Param] -> T.Text
-paramDeclarations ps = T.intercalate ", " [ n <> " " <> sqlTypeName ti | Param n ti _ <- ps ]
+paramDeclarations ps = T.intercalate ", " (map decl ps)
+  where
+    decl (Param n out (ParamValue ti _)) = n <> " " <> sqlTypeName ti <> (if out then " OUTPUT" else "")
+    decl (Param n _ (TableValue tn _ _)) = n <> " " <> tn <> " READONLY"
 
 -- | sp_executesql with the statement, the declarations and the values.
 -- They are nvarchar(4000) when short enough, so that the request also works
@@ -218,5 +258,14 @@ paramDeclarations ps = T.intercalate ", " [ n <> " " <> sqlTypeName ti | Param n
 executeSqlRequest :: T.Text -> [Param] -> RpcRequest
 executeSqlRequest stmt ps = RpcRequest [RpcReqBatchProcId 10 0x0000 (nv stmt : nv (paramDeclarations ps) : map toBatchParam ps)]
   where
-    nv t = let ParamValue ti rb = toParamValue t in RpcReqBatchParam "" 0 ti rb
-    toBatchParam (Param n ti rb) = RpcReqBatchParam n 0 ti rb
+    nv t = case toParamValue t of
+      ParamValue ti rb -> RpcReqBatchParam "" 0 ti rb
+      TableValue{} -> error "executeSqlRequest: unexpected table"
+
+-- | A call of a stored procedure by name with named parameters.
+procedureRequest :: T.Text -> [Param] -> RpcRequest
+procedureRequest name ps = RpcRequest [RpcReqBatchProcName name 0x0000 (map toBatchParam ps)]
+
+toBatchParam :: Param -> RpcReqBatchParam
+toBatchParam (Param n out (ParamValue ti rb)) = RpcReqBatchParam n (if out then 0x01 else 0x00) ti rb -- fByRefValue
+toBatchParam (Param n _ (TableValue tn tis rows)) = RpcReqBatchTvp n 0x00 (tvpTypeName tn) tis rows

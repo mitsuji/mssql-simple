@@ -45,6 +45,7 @@ library
                     Database.MSSQLServer.Query.TokenStreamParser
                     Database.MSSQLServer.Query.Param
                     Database.MSSQLServer.Query.FromRow
+                    Database.MSSQLServer.Query.ToRow
                     Database.MSSQLServer.Query.Simple
   other-modules:    Database.MSSQLServer.Internal.Socket
   build-depends:    base             >= 4.16 && < 5

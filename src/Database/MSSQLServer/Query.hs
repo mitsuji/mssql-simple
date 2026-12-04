@@ -34,6 +34,20 @@ module Database.MSSQLServer.Query (
                                   , ToParam (..)
                                   , ParamValue
                                   , Varchar (..)
+                                  -- ** Stored procedures and output parameters
+                                  -- $use_proc
+                                  , callProc
+                                  , callProc_
+                                  , executeWithOutputs
+                                  , output
+                                  , Outputs
+                                  , returnStatus
+                                  , outputValue
+                                  -- ** Table-valued parameters
+                                  -- $use_tvp
+                                  , tvp
+                                  , Table
+                                  , ToRow (..)
                                   -- ** Rows
                                   , FromRow (..)
                                   , FromField (..)
@@ -61,7 +75,30 @@ module Database.MSSQLServer.Query (
                                   , ReturnStatus (..)
 
                                   -- * Streaming
-                                  -- $streaming
+                                  -- $use_proc
+-- 'callProc' calls a stored procedure by name (an RPC, without
+-- @sp_executesql@). Output parameters are declared with 'output' and an
+-- initial value, and read from the 'Outputs' with 'outputValue':
+--
+-- > -- CREATE PROCEDURE dbo.AddCustomer @name nvarchar(50), @id int OUTPUT AS ...
+-- > out <- callProc_ conn "dbo.AddCustomer" ["@name" =: name, output "@id" (0 :: Int32)]
+-- > i <- outputValue out "@id" :: IO Int32
+-- > print (returnStatus out)
+--
+-- The result sets of the procedure are read in the action of 'callProc'
+-- with 'nextResult' / 'foldResult'.
+
+
+-- $use_tvp
+-- A table-valued parameter sends rows (tuples, 'Only', or records with
+-- @deriving (Generic, ToRow)@) as a table of a user-defined table type:
+--
+-- > -- CREATE TYPE dbo.IdList AS TABLE (id int)
+-- > rs <- query conn "SELECT c.* FROM customers c JOIN @ids i ON c.id = i.id"
+-- >         ["@ids" =: tvp "dbo.IdList" (map Only ids)]
+
+
+-- $streaming
                                   , foldSql
                                   , foldRpc
 
@@ -193,6 +230,7 @@ import Database.MSSQLServer.Query.RpcQuerySet
 import Database.MSSQLServer.Query.TokenStreamParser
 import Database.MSSQLServer.Query.Param
 import Database.MSSQLServer.Query.FromRow
+import Database.MSSQLServer.Query.ToRow
 import Database.MSSQLServer.Query.Simple
 
 #if MIN_VERSION_mtl(2,2,1)

@@ -22,6 +22,10 @@ SQL Server 2022 / Azure SQL support with TDS 7.4 (requires ms-tds 0.5).
   Generic deriving) and `FromField`; `SqlError` (every error of the request),
   `ConversionError`; `withTransactionLevel`; INFO messages with
   `setMessageHandler` / `csOnMessage`.
+- Stored procedures and output parameters: `callProc` / `callProc_`,
+  `executeWithOutputs`, `output`, `Outputs` (`outputValue`, `returnStatus`).
+- Table-valued parameters: `tvp` with rows of tuples, `Only` or records
+  (`ToRow`, Generic deriving).
 - `csCAFile`: trust a private CA.
 - `csHostNameInCertificate`: the server name for TLS (SNI and the name in
   the certificate), e.g. to validate the certificate when connecting with an

@@ -2,6 +2,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 -- | The query API: 'query', 'execute', 'fold', 'queryMultiple'.
 module Database.MSSQLServer.Query.Simple ( query
@@ -14,6 +15,12 @@ module Database.MSSQLServer.Query.Simple ( query
                                          , Results
                                          , nextResult
                                          , foldResult
+                                         , callProc
+                                         , callProc_
+                                         , executeWithOutputs
+                                         , Outputs
+                                         , returnStatus
+                                         , outputValue
                                          , SqlError (..)
                                          , NoMoreResultSets (..)
                                          , IsolationLevel (..)
@@ -25,8 +32,9 @@ import Control.Monad (void)
 import Data.Bits ((.&.))
 import Data.IORef
 import Data.Int (Int64)
+import Data.Proxy (Proxy(..))
 import qualified Data.Text as T
-import Data.Typeable (Typeable)
+import Data.Typeable (Typeable, typeRep)
 
 import Database.Tds.Message
 
@@ -66,6 +74,8 @@ data Results = Results { rNext   :: IO (Maybe [TokenStream])
                        , rEnded  :: IORef Bool
                        , rErrors :: IORef [Info]   -- ^ in reverse order
                        , rCount  :: IORef Int64
+                       , rOutputs :: IORef [ReturnValue]  -- ^ in reverse order
+                       , rStatus :: IORef (Maybe Int)
                        }
 
 request :: T.Text -> [Param] -> Request
@@ -77,6 +87,7 @@ request stmt ps = ReqRpc (executeSqlRequest stmt ps)
 withResults :: Connection -> Request -> (Results -> IO a) -> IO a
 withResults conn req act = exchangeWith conn req $ \next -> do
   rs <- Results next <$> newIORef [] <*> newIORef False <*> newIORef [] <*> newIORef 0
+                     <*> newIORef [] <*> newIORef Nothing
   r <- act rs
   drainAll rs
   throwErrors rs
@@ -108,6 +119,8 @@ nextToken rs = do
     record (TSError i) = modifyIORef' (rErrors rs) (i :)
     record (TSDone d) = count d
     record (TSDoneInProc d) = count d
+    record (TSReturnValue v) = modifyIORef' (rOutputs rs) (v :)
+    record (TSReturnStatus st) = writeIORef (rStatus rs) (Just (fromIntegral st))
     record _ = return ()
     -- DONE_COUNT: the row count is valid
     count (Done st _ n) | st .&. 0x10 /= 0 = modifyIORef' (rCount rs) (+ fromIntegral n)
@@ -208,6 +221,60 @@ foldResult rs z f = do
   case m of
     Just mcds -> foldRows rs mcds z f
     Nothing -> throwErrors rs >> throwIO NoMoreResultSets
+
+
+-- | The output parameters and the return status of a request.
+data Outputs = Outputs !(Maybe Int) ![ReturnValue]
+
+instance Show Outputs where
+  show (Outputs st vs) = "Outputs " <> show st <> " " <> show [ n | ReturnValue _ n _ _ _ _ _ <- vs ]
+
+-- | The return status of the stored procedure (@RETURN n@), if any.
+returnStatus :: Outputs -> Maybe Int
+returnStatus (Outputs st _) = st
+
+-- | The value of an output parameter (the name with or without the @\@@,
+-- case-insensitive). Throws 'ConversionError' when there is no such output
+-- parameter or the value does not convert.
+outputValue :: forall a. (FromField a, Typeable a) => Outputs -> T.Text -> IO a
+outputValue (Outputs _ vs) name =
+  case [ (ti, rb) | ReturnValue _ n _ _ _ ti rb <- vs, norm n == norm name ] of
+    [] -> throwIO $ ConversionError 0 name "" hType "no such output parameter"
+    (ti, rb) : _ -> case fromField ti rb of
+      Right a -> return a
+      Left m -> throwIO $ ConversionError 0 name (show ti) hType m
+  where
+    norm n = T.toCaseFold (maybe n id (T.stripPrefix "@" n))
+    hType = show (typeRep (Proxy :: Proxy a))
+
+outputs :: Results -> IO Outputs
+outputs rs = Outputs <$> readIORef (rStatus rs) <*> (reverse <$> readIORef (rOutputs rs))
+
+-- | Call a stored procedure by name with named parameters; the action reads
+-- its result sets (as for 'queryMultiple'). Returns the output parameters
+-- and the return status.
+--
+-- > (rows, out) <- callProc conn "dbo.FindOrders" ["@customer" =: c, output "@total" (0 :: Int32)] nextResult
+-- > total <- outputValue out "@total" :: IO Int32
+callProc :: Connection -> T.Text -> [Param] -> (Results -> IO a) -> IO (a, Outputs)
+callProc conn name ps act = withResults conn (ReqRpc (procedureRequest name ps)) $ \rs -> do
+  a <- act rs
+  drainAll rs
+  o <- outputs rs
+  return (a, o)
+
+-- | 'callProc' that discards the result sets.
+callProc_ :: Connection -> T.Text -> [Param] -> IO Outputs
+callProc_ conn name ps = snd <$> callProc conn name ps (const (return ()))
+
+-- | 'execute' that also returns the output parameters (sp_executesql
+-- supports them):
+--
+-- > (_, out) <- executeWithOutputs conn "SELECT @n = COUNT(*) FROM customers" [output "@n" (0 :: Int)]
+executeWithOutputs :: Connection -> T.Text -> [Param] -> IO (Int64, Outputs)
+executeWithOutputs conn stmt ps = withResults conn (request stmt ps) $ \rs -> do
+  drainAll rs
+  (,) <$> readIORef (rCount rs) <*> outputs rs
 
 
 -- | Transaction isolation levels.
