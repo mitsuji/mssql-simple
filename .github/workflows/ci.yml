@@ -1,8 +1,6 @@
 name: CI
 
-# ms-tds is checked out next to this repository (the branch MS_TDS_REF). For
-# mssql-simple-private, ms-tds-private is read with the token in the secret
-# MS_TDS_TOKEN.
+# ms-tds comes from Hackage (the version range in mssql-simple.cabal).
 
 # To save Actions minutes, a push builds only the oldest and the newest GHC
 # (and SQL Server) and skips changes to documentation only; a manual run
@@ -17,11 +15,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # ms-tds-private / ms-tds next to mssql-simple-private / mssql-simple
-  MS_TDS_REPO: ${{ endsWith(github.repository, '-private') && 'mitsuji/ms-tds-private' || 'mitsuji/ms-tds' }}
-  MS_TDS_REF: release/0.4.1
-
 jobs:
   build:
     name: GHC ${{ matrix.ghc }}
@@ -32,27 +25,6 @@ jobs:
         ghc: ${{ fromJSON(github.event_name == 'push' && '["9.2.8", "9.12.2"]' || '["9.2.8", "9.4.8", "9.6.7", "9.8.4", "9.10.3", "9.12.2"]') }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: mssql-simple-private
-
-      - name: Checkout ms-tds (${{ env.MS_TDS_REF }})
-        id: tds_branch
-        continue-on-error: true
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.MS_TDS_REPO }}
-          ref: ${{ env.MS_TDS_REF }}
-          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
-          path: ms-tds-private
-
-      - name: Checkout ms-tds (master)
-        if: steps.tds_branch.outcome != 'success'
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.MS_TDS_REPO }}
-          ref: master
-          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
-          path: ms-tds-private
 
       # GHC 9.2 / 9.4 link with -fuse-ld=gold, which newer runner images lack.
       - name: Install the gold linker
@@ -69,7 +41,6 @@ jobs:
           cabal-version: latest
 
       - name: Configure
-        working-directory: mssql-simple-private
         run: |
           cabal update
           cabal configure --enable-tests
@@ -78,15 +49,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
-          key: cabal-${{ runner.os }}-${{ matrix.ghc }}-${{ hashFiles('mssql-simple-private/dist-newstyle/cache/plan.json') }}
+          key: cabal-${{ runner.os }}-${{ matrix.ghc }}-${{ hashFiles('dist-newstyle/cache/plan.json') }}
           restore-keys: cabal-${{ runner.os }}-${{ matrix.ghc }}-
 
       - name: Build
-        working-directory: mssql-simple-private
         run: cabal build all
 
       - name: Unit tests
-        working-directory: mssql-simple-private
         run: cabal test mssql-simple-test --test-show-details=direct
 
   integration:
@@ -111,27 +80,6 @@ jobs:
       MSSQL_PASSWORD: 'Ci_Passw0rd!'
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: mssql-simple-private
-
-      - name: Checkout ms-tds (${{ env.MS_TDS_REF }})
-        id: tds_branch
-        continue-on-error: true
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.MS_TDS_REPO }}
-          ref: ${{ env.MS_TDS_REF }}
-          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
-          path: ms-tds-private
-
-      - name: Checkout ms-tds (master)
-        if: steps.tds_branch.outcome != 'success'
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.MS_TDS_REPO }}
-          ref: master
-          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
-          path: ms-tds-private
 
       - uses: haskell-actions/setup@v2
         id: setup
@@ -140,7 +88,6 @@ jobs:
           cabal-version: latest
 
       - name: Configure
-        working-directory: mssql-simple-private
         run: |
           cabal update
           cabal configure --enable-tests
@@ -149,11 +96,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
-          key: cabal-${{ runner.os }}-9.6.7-${{ hashFiles('mssql-simple-private/dist-newstyle/cache/plan.json') }}
+          key: cabal-${{ runner.os }}-9.6.7-${{ hashFiles('dist-newstyle/cache/plan.json') }}
           restore-keys: cabal-${{ runner.os }}-9.6.7-
 
       - name: Build
-        working-directory: mssql-simple-private
         run: cabal build mssql-simple-integration
 
       - name: Wait for SQL Server
@@ -165,5 +111,4 @@ jobs:
           exit 1
 
       - name: Integration tests
-        working-directory: mssql-simple-private
         run: cabal test mssql-simple-integration --test-show-details=direct
