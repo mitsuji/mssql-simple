@@ -11,7 +11,16 @@
 - TDS 7.3 / 7.4 data types: `date`, `time`, `datetime2`, `datetimeoffset`,
   `(max)` types, `xml`, `sql_variant`; `varcharMaxVal`, `nvarcharMaxVal`,
   `varbinaryMaxVal` parameters.
-- `connectionTdsVersion`, `isBroken`.
+- `connectionTdsVersion`, `isBroken`, `isTransientError`; `connectWith`
+  retries transient errors (`csConnectRetryCount`).
+- `csCAFile`: trust a private CA.
+- mssql-simple-entra (new package in this repository): managed identity,
+  workload identity, service principal and Azure CLI tokens.
+
+### Behaviour of connectWith
+- The session uses the ANSI defaults like ODBC / SqlClient (LOGIN7 fODBC):
+  ANSI_NULLS, ANSI_WARNINGS, QUOTED_IDENTIFIER ... ON, TEXTSIZE unlimited.
+  For example `SELECT 1 / 0` is an error instead of NULL.
 
 ### Changed
 - `Connection` is abstract (the constructor is hidden). A connection can be

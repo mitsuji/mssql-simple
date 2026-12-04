@@ -125,6 +125,11 @@ spec open info = do
       rs <- sql conn ("SELECT LEN('" <> T.replicate 20000 "x" <> "')") :: IO [Only Int]
       map fromOnly rs `shouldBe` [20000]
 
+    it "reads text / ntext / image columns" $ withConnIO open $ \conn -> do
+      sql conn "IF OBJECT_ID('tempdb..#lob') IS NOT NULL DROP TABLE #lob; CREATE TABLE #lob (t text, n ntext, i image, z ntext NULL); INSERT INTO #lob VALUES ('abc', N'\x3042', 0x0102, NULL)" :: IO ()
+      rs <- sql conn "SELECT t, n, i, z FROM #lob" :: IO [(B.ByteString, T.Text, B.ByteString, Maybe T.Text)]
+      rs `shouldBe` [("abc", "\x3042", B.pack [1,2], Nothing)]
+
     it "reads many rows" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT TOP 20000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_objects a CROSS JOIN sys.all_objects b" :: IO [Only Integer]
       length rs `shouldBe` 20000
