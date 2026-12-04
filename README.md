@@ -59,6 +59,40 @@ user for it (`CREATE USER [my-app] FROM EXTERNAL PROVIDER;` plus roles) and set
 `AZURE_CLIENT_ID` when the identity is user-assigned. Both the Proxy and the
 Redirect connection policies are supported.
 
+## Queries
+
+```haskell
+{-# LANGUAGE OverloadedStrings, DeriveGeneric, DeriveAnyClass #-}
+import Database.MSSQLServer.Connection
+import Database.MSSQLServer.Query
+
+data Customer = Customer { customerId :: Int, customerName :: Text, email :: Maybe Text }
+  deriving (Show, Generic, FromRow)
+
+findCustomers :: Connection -> Text -> IO [Customer]
+findCustomers conn prefix =
+  query conn "SELECT id, name, email FROM customers WHERE name LIKE @p + '%'" ["@p" =: prefix]
+
+rename :: Connection -> Int -> Text -> IO Int64   -- rows affected
+rename conn i name =
+  execute conn "UPDATE customers SET name = @name WHERE id = @id" ["@id" =: i, "@name" =: name]
+```
+
+* Parameters (`"@name" =: value`) are sent with `sp_executesql`; their SQL
+  types come from the Haskell types (`Int` is `bigint`, `Text` is
+  `nvarchar(4000)` or `nvarchar(max)`, `Day` is `date`, `UTCTime` is
+  `datetime2`, `Maybe a` is a nullable `a` ...).
+* Rows convert to tuples, `Only a`, or records with `deriving (Generic, FromRow)`
+  (columns are matched by position).
+* `query_` / `execute_` take no parameters; `fold` processes rows as they
+  arrive; `queryMultiple` reads several result sets of different types.
+* Errors are thrown as `SqlError` (number, severity, message ... of every
+  error), conversion failures as `ConversionError`; INFO messages
+  (`PRINT`) go to `setMessageHandler` / `csOnMessage`.
+* `withTransactionLevel Serializable conn action`.
+
+The original `sql` / `rpc` functions are unchanged.
+
 ### Sharing connections
 
 A `Connection` can be used from several threads (requests are serialized).

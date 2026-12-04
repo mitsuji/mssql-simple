@@ -43,6 +43,9 @@ library
                     Database.MSSQLServer.Query.RpcResponseSet
                     Database.MSSQLServer.Query.Template
                     Database.MSSQLServer.Query.TokenStreamParser
+                    Database.MSSQLServer.Query.Param
+                    Database.MSSQLServer.Query.FromRow
+                    Database.MSSQLServer.Query.Simple
   other-modules:    Database.MSSQLServer.Internal.Socket
   build-depends:    base             >= 4.16 && < 5
                   , ms-tds >= 0.5 && < 0.6
@@ -69,7 +72,9 @@ test-suite mssql-simple-test
                     ResultSetSpec
                     FakeServer
                     ConnectionSpec
+                    QueryParamSpec
   build-depends:    base
+                  , time
                   , mssql-simple
                   , ms-tds
                   , bytestring
@@ -79,7 +84,6 @@ test-suite mssql-simple-test
                   , network
                   , tls
                   , data-default-class
-                  , time
                   , hspec       >= 2.7  && < 2.12
                   , QuickCheck  >= 2.14 && < 2.16
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N

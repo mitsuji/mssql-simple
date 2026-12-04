@@ -12,22 +12,41 @@
 
 
 module Database.MSSQLServer.Query (
+                                  -- * Queries with parameters
+                                  -- $use_query
+                                    query
+                                  , query_
+                                  , execute
+                                  , execute_
+                                  , fold
+                                  , fold_
+                                  , queryMultiple
+                                  , Results
+                                  , nextResult
+                                  , foldResult
+                                  -- ** Parameters
+                                  , Param
+                                  , (=:)
+                                  , ToParam (..)
+                                  , ParamValue
+                                  , Varchar (..)
+                                  -- ** Rows
+                                  , FromRow (..)
+                                  , FromField (..)
+                                  , RowParser
+                                  , field
+                                  , dataField
+                                  -- ** Errors
+                                  , SqlError (..)
+                                  , ConversionError (..)
+                                  , NoMoreResultSets (..)
+                                  -- ** Transactions
+                                  , IsolationLevel (..)
+                                  , withTransactionLevel
+
                                   -- * SQL Text Query
-                                  -- $streaming
--- 'sql' and 'rpc' read the whole response before converting it. For large
--- results, 'foldSql' and 'foldRpc' process the rows as they arrive:
---
--- > import qualified Data.Text as T
--- >
--- > exportCsv :: Connection -> Handle -> IO Int
--- > exportCsv conn h =
--- >   foldSql conn "SELECT id, name FROM customers" 0 $ \n (i, name) -> do
--- >     hPutStrLn h (show (i :: Int) <> "," <> T.unpack name)
--- >     return (n + 1)
-
-
--- $use_sql
-                                    sql
+                                  -- $use_sql
+                                  , sql
                                     
                                   -- ** ResultSet
                                   , ResultSet (..)
@@ -168,6 +187,9 @@ import Database.MSSQLServer.Query.ResultSet
 import Database.MSSQLServer.Query.RpcResponseSet
 import Database.MSSQLServer.Query.RpcQuerySet
 import Database.MSSQLServer.Query.TokenStreamParser
+import Database.MSSQLServer.Query.Param
+import Database.MSSQLServer.Query.FromRow
+import Database.MSSQLServer.Query.Simple
 
 #if MIN_VERSION_mtl(2,2,1)
 import Control.Monad.Except
@@ -272,6 +294,41 @@ withTransaction conn act = mask $ \restore -> do
 
 
 
+
+
+-- $use_query
+-- Queries with named parameters, converted to records or tuples:
+--
+-- > {-# LANGUAGE OverloadedStrings, DeriveGeneric, DeriveAnyClass #-}
+-- >
+-- > data Customer = Customer { customerId :: Int, customerName :: Text, email :: Maybe Text }
+-- >   deriving (Show, Generic, FromRow)
+-- >
+-- > findCustomers :: Connection -> Text -> IO [Customer]
+-- > findCustomers conn prefix =
+-- >   query conn "SELECT id, name, email FROM customers WHERE name LIKE @p + '%'" ["@p" =: prefix]
+-- >
+-- > rename :: Connection -> Int -> Text -> IO Int64
+-- > rename conn i name =
+-- >   execute conn "UPDATE customers SET name = @name WHERE id = @id" ["@id" =: i, "@name" =: name]
+--
+-- A request with parameters is sent as @sp_executesql@; the declarations
+-- (@\\\@id bigint, \\\@name nvarchar(4000)@) come from the types of the values
+-- ('ToParam'). Columns are matched to fields by position. Errors are thrown
+-- as 'SqlError', values that do not convert as 'ConversionError'.
+
+
+-- $streaming
+-- 'sql' and 'rpc' read the whole response before converting it. For large
+-- results, 'foldSql' and 'foldRpc' process the rows as they arrive:
+--
+-- > import qualified Data.Text as T
+-- >
+-- > exportCsv :: Connection -> Handle -> IO Int
+-- > exportCsv conn h =
+-- >   foldSql conn "SELECT id, name FROM customers" 0 $ \n (i, name) -> do
+-- >     hPutStrLn h (show (i :: Int) <> "," <> T.unpack name)
+-- >     return (n + 1)
 
 
 -- $use_sql

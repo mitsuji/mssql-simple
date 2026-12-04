@@ -1,6 +1,6 @@
 # 新しいクエリ API 設計案（M2）
 
-状態: 案（実装前の確認用）
+状態: 確定（2026-12-04）。論点 1〜6 は案どおり。`queryMultiple` を追加。
 
 ## 方針
 
@@ -60,11 +60,15 @@ rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT ... WHERE name L
 | `execute_` | `Connection -> Text -> IO Int64` | パラメータなし |
 | `fold` | `FromRow r => Connection -> Text -> [Param] -> a -> (a -> r -> IO a) -> IO a` | 行を届いた順に処理する（ストリーミング） |
 | `fold_` | パラメータなし版 | |
+| `queryMultiple` | `Connection -> Text -> [Param] -> (Results -> IO a) -> IO a` | 複数の結果セットを順に読む（Dapper の `QueryMultiple` 相当） |
+| `nextResult` | `FromRow r => Results -> IO [r]` | 次の結果セットを読む。残っていなければ例外 |
+| `foldResult` | `FromRow r => Results -> a -> (a -> r -> IO a) -> IO a` | 次の結果セットを行ごとに処理する |
 
 **決めたこと**
 
 - **送り方：** パラメータがあれば `sp_executesql` の RPC として送ります。宣言文字列（`@id bigint, @name nvarchar(4000)`）はパラメータの型から自動で作ります。パラメータがなければ SQL バッチとして送ります。
-- **`query` が返す結果セット：** 最初の 1 つだけを返します。後続の結果セットは読み捨てます。複数の結果セットが必要なときは、既存の `sql` を使います。
+- **`query` が返す結果セット：** 最初の 1 つだけを返します。後続の結果セットは読み捨てます（Dapper の `Query` と同じ）。複数の結果セットが必要なときは `queryMultiple` を使います。
+- **`queryMultiple`：** 結果セットごとに違う型で受け取れます。応答を読みながら取り出すので、すべての結果セットを一度にメモリに置きません。ブロックを抜けた時点で残りは読み捨てます。
 - **`execute` の行数：** 最後の文の行数ではなく、DONE トークンの行数の合計を返します（ODBC の `SQLRowCount` に近い挙動）。
 - **エラー：** 新しい関数は `SqlError` を投げます（§5）。
 

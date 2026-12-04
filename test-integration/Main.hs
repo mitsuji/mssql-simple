@@ -1,5 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE DeriveAnyClass #-}
 -- | Integration tests against a real SQL Server.
 --
 -- Skipped unless MSSQL_HOST is set. Other variables:
@@ -29,6 +31,11 @@ import Database.Tds.Primitives.Fixed
 import qualified Network.Socket as Socket
 import Database.MSSQLServer.Connection
 import Database.MSSQLServer.Query
+import GHC.Generics (Generic)
+import Data.IORef (newIORef, modifyIORef, readIORef)
+import Data.Int (Int32, Int64)
+import Data.Fixed (E2)
+import Data.Time (ZonedTime(..), TimeZone(..), zonedTimeToUTC)
 
 
 main :: IO ()
@@ -50,10 +57,13 @@ main = do
       caFile <- lookupEnv "MSSQL_CA_FILE"
       let settings = (fromConnectInfo info) { csTrustServerCertificate = True }
       hspec $ do
-        describe "connect (TDS 7.1, legacy)" $ spec (connect info) info
+        describe "connect (TDS 7.1, legacy)" $ do
+          spec (connect info) info
+          describe "query API" $ querySpec71 (connect info)
         describe "connectWith (TDS 7.4)" $ do
           spec (connectWith settings) info
           spec74 settings
+          describe "query API" $ querySpec (connectWith settings)
           describe "certificate validation" $ certSpec settings caFile
 
 
@@ -411,6 +421,106 @@ spec74 settings = do
 
 
 -- | Needs a server whose certificate is issued for MSSQL_HOST by the CA in MSSQL_CA_FILE.
+data Customer = Customer { cId :: Int, cName :: T.Text, cEmail :: Maybe T.Text, cCreated :: LocalTime }
+  deriving (Show, Eq, Generic, FromRow)
+
+-- | The query API on TDS 7.1: types without the TDS 7.2+ ones.
+querySpec71 :: IO Connection -> Spec
+querySpec71 open = do
+  it "runs queries with parameters" $ withConnIO open $ \conn -> do
+    rs <- query conn "SELECT @a + 1, @b, @c" ["@a" =: (41 :: Int), "@b" =: ("x" :: T.Text), "@c" =: (Nothing :: Maybe Int32)]
+    rs `shouldBe` [(42 :: Int, "x" :: T.Text, Nothing :: Maybe Int32)]
+  it "executes statements with parameters" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #t (id int, name nvarchar(50))"
+    n <- execute conn "INSERT INTO #t VALUES (@id, @name)" ["@id" =: (1 :: Int), "@name" =: ("a" :: T.Text)]
+    n `shouldBe` 1
+    rs <- query_ conn "SELECT id, name FROM #t"
+    rs `shouldBe` [(1 :: Int, "a" :: T.Text)]
+
+querySpec :: IO Connection -> Spec
+querySpec open = do
+  it "inserts with execute and reads records with query" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #c (id int, name nvarchar(50), email nvarchar(50) NULL, created datetime2)"
+    let t = LocalTime (fromGregorian 2024 1 2) (TimeOfDay 3 4 5.5)
+    n1 <- execute conn "INSERT INTO #c VALUES (@id, @name, @email, @created)"
+            ["@id" =: (1 :: Int), "@name" =: ("Alice" :: T.Text), "@email" =: Just ("a@example.com" :: T.Text), "@created" =: t]
+    n2 <- execute conn "INSERT INTO #c VALUES (@id, @name, @email, @created)"
+            ["@id" =: (2 :: Int), "@name" =: ("Bob" :: T.Text), "@email" =: (Nothing :: Maybe T.Text), "@created" =: t]
+    (n1, n2) `shouldBe` (1, 1)
+    cs <- query conn "SELECT id, name, email, created FROM #c WHERE name LIKE @p ORDER BY id" ["@p" =: ("%" :: T.Text)]
+    cs `shouldBe` [Customer 1 "Alice" (Just "a@example.com") t, Customer 2 "Bob" Nothing t]
+    n3 <- execute_ conn "UPDATE #c SET name = name + '!'; UPDATE #c SET email = 'x' WHERE id = 2"
+    n3 `shouldBe` 3
+
+  it "round-trips parameters of many types" $ withConnIO open $ \conn -> do
+    let long = T.replicate 5000 "\x3042"
+        day = fromGregorian 2024 2 29
+        tod = TimeOfDay 12 34 56.1234567
+        lt = LocalTime day tod
+        zt = ZonedTime lt (TimeZone 540 False "")
+        uuid = UUID.fromWords 1 2 3 4
+    [(a, b, c, d, e, f, g, h, i, j)] <- query conn "SELECT @a, @b, @c, @d, @e, @f, @g, @h, @i, @j"
+      [ "@a" =: (2 ^ (40 :: Int) :: Int), "@b" =: (7 :: Int32), "@c" =: True, "@d" =: (1.5 :: Double)
+      , "@e" =: long, "@f" =: B.pack [0, 1, 255], "@g" =: day, "@h" =: tod, "@i" =: lt, "@j" =: zt ]
+    (a, b, c, d) `shouldBe` (2 ^ (40 :: Int) :: Int, 7 :: Int32, True, 1.5 :: Double)
+    (e, f, g, h, i) `shouldBe` (long, B.pack [0, 1, 255], day, tod, lt)
+    zonedTimeToUTC j `shouldBe` zonedTimeToUTC zt
+    [(k, l, m, nul)] <- query conn "SELECT @k, @l, @m, @n"
+      [ "@k" =: (12.34 :: Fixed E2), "@l" =: uuid, "@m" =: ("plain string" :: String), "@n" =: (Nothing :: Maybe Int) ]
+    (k, l, m, nul) `shouldBe` (12.34 :: Fixed E2, uuid, "plain string" :: String, Nothing :: Maybe Int)
+
+  it "returns the first result set and discards the others" $ withConnIO open $ \conn -> do
+    rs <- query_ conn "SELECT 1; SELECT 2" :: IO [Only Int]
+    map fromOnly rs `shouldBe` [1]
+
+  it "reads several result sets of different types with queryMultiple" $ withConnIO open $ \conn -> do
+    (xs, ys, r) <- queryMultiple conn "SELECT @a; SELECT N'x', 2" ["@a" =: (1 :: Int)] $ \rs -> do
+      xs <- nextResult rs :: IO [Only Int]
+      ys <- nextResult rs :: IO [(T.Text, Int)]
+      r <- try (nextResult rs :: IO [Only Int])
+      return (xs, ys, r)
+    map fromOnly xs `shouldBe` [1]
+    ys `shouldBe` [("x", 2)]
+    case r of
+      Left NoMoreResultSets -> return ()
+      Right _ -> expectationFailure "a third result set"
+
+  it "folds over rows with fold" $ withConnIO open $ \conn -> do
+    s <- fold conn "SELECT TOP (@n) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) FROM sys.all_objects" ["@n" =: (100 :: Int)] 0 $
+           \acc (Only x) -> return (acc + (x :: Int))
+    s `shouldBe` 5050
+
+  it "throws SqlError with the error number" $ withConnIO open $ \conn -> do
+    r <- try (query_ conn "SELECT * FROM no_such_table" :: IO [Only Int])
+    case r of
+      Left e -> (sqlErrorNumber e, sqlErrorSeverity e) `shouldBe` (208, 16)
+      Right _ -> expectationFailure "no error"
+    [Only (x :: Int)] <- query_ conn "SELECT 1"
+    x `shouldBe` 1
+
+  it "throws ConversionError for a NULL into a non-Maybe field" $ withConnIO open $ \conn -> do
+    r <- try (query_ conn "SELECT 1, CAST(NULL AS int) AS b" :: IO [(Int, Int)])
+    case r of
+      Left e -> (convColumn e, convColumnName e) `shouldBe` (2, "b")
+      Right _ -> expectationFailure "no error"
+    r' <- try (query_ conn "SELECT 1, 2" :: IO [Only Int])
+    case r' of
+      Left (_ :: ConversionError) -> return ()
+      Right _ -> expectationFailure "accepted a row with more columns"
+
+  it "passes INFO messages to the message handler" $ withConnIO open $ \conn -> do
+    msgs <- newIORef []
+    setMessageHandler conn $ \(Info _ _ _ m _ _ _) -> modifyIORef msgs (m :)
+    _ <- execute_ conn "PRINT 'hello'; RAISERROR('note', 10, 1)"
+    reverse <$> readIORef msgs `shouldReturn` ["hello", "note"]
+
+  it "runs a transaction with an isolation level and resets it" $ withConnIO open $ \conn -> do
+    let level = "SELECT CAST(transaction_isolation_level AS int) FROM sys.dm_exec_sessions WHERE session_id = @@SPID"
+    inside <- withTransactionLevel Serializable conn (query_ conn level :: IO [Only Int])
+    map fromOnly inside `shouldBe` [4]
+    after <- query_ conn level :: IO [Only Int]
+    map fromOnly after `shouldBe` [2]
+
 certSpec :: ConnectSettings -> Maybe FilePath -> Spec
 certSpec settings mca = case mca of
   Nothing -> it "is skipped (MSSQL_CA_FILE is not set)" $ pendingWith "MSSQL_CA_FILE is not set"
