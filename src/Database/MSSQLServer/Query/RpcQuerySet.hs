@@ -95,6 +95,7 @@ module Database.MSSQLServer.Query.RpcQuerySet ( RpcQuerySet (..)
 
 import qualified Data.Text as T
 import qualified Data.ByteString as B
+import qualified Data.Text.Encoding as TE
 import Data.Word (Word16(..))
 
 import Database.Tds.Message
@@ -214,9 +215,21 @@ forM [2..30] $ \n -> do
 decimalScale :: (HasResolution a) => Fixed a -> Scale
 decimalScale = digits . resolution
   where
+    -- [MEMO] resolution is 10^scale. Counting digits with integer arithmetic
+    --        (logBase 10 1000 is 2.9999999999999996 in floating point).
     digits :: Integer -> Scale
-    digits = truncate . (logBase 10.0) . fromInteger
+    digits r = if r <= 1 then 0 else 1 + digits (r `div` 10)
 
+
+-- [MEMO] lengths of (n)char / (n)varchar / (var)binary are limited to 8000 bytes
+--        without the (max) types (PLP), which are not supported yet.
+checkedLen :: String -> Int -> Word16
+checkedLen tn len
+  | len <= 8000 = fromIntegral len
+  | otherwise = error $ tn <> ": value is longer than 8000 bytes (" <> show len <> " bytes). (max) types are not supported yet."
+
+utf16Len :: T.Text -> Int
+utf16Len = B.length . TE.encodeUtf16LE
 
 bitVal :: (Integral a) => RpcParamName -> (Maybe a) -> RpcParam (Maybe a)
 bitVal name n = RpcParamVal name TIBitN n
@@ -270,11 +283,11 @@ numericVal name p (Right f) = RpcParamVal name (TINumericN p (decimalScale f)) (
 
 charVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
 charVal name Nothing = RpcParamVal name (TIBigChar 0 (Collation 0x00000000 0x00)) Nothing
-charVal name (Just bs) = RpcParamVal name (TIBigChar (fromIntegral $ B.length bs) (Collation 0x00000000 0x00)) (Just bs)
+charVal name (Just bs) = RpcParamVal name (TIBigChar (checkedLen "(var)char/(var)binary" $ B.length bs) (Collation 0x00000000 0x00)) (Just bs)
 
 varcharVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
 varcharVal name Nothing = RpcParamVal name (TIBigVarChar 0 (Collation 0x00000000 0x00)) Nothing
-varcharVal name (Just bs) = RpcParamVal name (TIBigVarChar (fromIntegral $ B.length bs) (Collation 0x00000000 0x00)) (Just bs)
+varcharVal name (Just bs) = RpcParamVal name (TIBigVarChar (checkedLen "(var)char/(var)binary" $ B.length bs) (Collation 0x00000000 0x00)) (Just bs)
 
 textVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
 textVal name Nothing = RpcParamVal name (TIText 0 (Collation 0x00000000 0x00)) Nothing
@@ -282,23 +295,23 @@ textVal name (Just bs) = RpcParamVal name (TIText (fromIntegral $ B.length bs) (
 
 ncharVal :: RpcParamName -> (Maybe T.Text) -> RpcParam (Maybe T.Text)
 ncharVal name Nothing = RpcParamVal name (TINChar 0 (Collation 0x00000000 0x00)) Nothing
-ncharVal name (Just ts) = RpcParamVal name (TINChar (fromIntegral $ (T.length ts) * 2) (Collation 0x00000000 0x00)) (Just ts)
+ncharVal name (Just ts) = RpcParamVal name (TINChar (checkedLen "n(var)char" $ utf16Len ts) (Collation 0x00000000 0x00)) (Just ts)
 
 nvarcharVal :: RpcParamName -> (Maybe T.Text) -> RpcParam (Maybe T.Text)
 nvarcharVal name Nothing = RpcParamVal name (TINVarChar 0 (Collation 0x00000000 0x00)) Nothing
-nvarcharVal name (Just ts) = RpcParamVal name (TINVarChar (fromIntegral $ (T.length ts) * 2) (Collation 0x00000000 0x00)) (Just ts)
+nvarcharVal name (Just ts) = RpcParamVal name (TINVarChar (checkedLen "n(var)char" $ utf16Len ts) (Collation 0x00000000 0x00)) (Just ts)
 
 ntextVal :: RpcParamName -> (Maybe T.Text) -> RpcParam (Maybe T.Text)
 ntextVal name Nothing = RpcParamVal name (TINText 0 (Collation 0x00000000 0x00)) Nothing
-ntextVal name (Just ts) = RpcParamVal name (TINText (fromIntegral $ (T.length ts) * 2) (Collation 0x00000000 0x00)) (Just ts)
+ntextVal name (Just ts) = RpcParamVal name (TINText (fromIntegral $ utf16Len ts) (Collation 0x00000000 0x00)) (Just ts)
 
 binaryVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
 binaryVal name Nothing = RpcParamVal name (TIBigBinary 0) Nothing
-binaryVal name (Just bs) = RpcParamVal name (TIBigBinary (fromIntegral $ B.length bs)) (Just bs)
+binaryVal name (Just bs) = RpcParamVal name (TIBigBinary (checkedLen "(var)char/(var)binary" $ B.length bs)) (Just bs)
 
 varbinaryVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
 varbinaryVal name Nothing = RpcParamVal name (TIBigVarBinary 0) Nothing
-varbinaryVal name (Just bs) = RpcParamVal name (TIBigVarBinary (fromIntegral $ B.length bs)) (Just bs)
+varbinaryVal name (Just bs) = RpcParamVal name (TIBigVarBinary (checkedLen "(var)char/(var)binary" $ B.length bs)) (Just bs)
 
 imageVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
 imageVal name Nothing = RpcParamVal name (TIImage 0) Nothing
