@@ -5,7 +5,12 @@ This is a Haskell implementation of client library for Microsoft SQL Server.
 
 ## Usage Example
 
-https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
+* Query API (`query` / `execute`, since 0.7):
+  https://github.com/mitsuji/mssql-simple-example/blob/master/query/Main.hs
+* Original API (`sql` / `rpc`):
+  https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
+* Azure SQL Database with a managed identity and a connection pool:
+  https://github.com/mitsuji/mssql-simple-example/blob/master/azure/Main.hs
 
 
 ## Connecting
@@ -29,8 +34,8 @@ main = do
                                         , csTrustServerCertificate = True
                                         }
   bracket (connectWith settings) close $ \conn -> do
-    rs <- sql conn "SELECT 2 + 2" :: IO [Only Int]
-    print rs
+    [Only n] <- query_ conn "SELECT 2 + 2" :: IO [Only Int]
+    print n
 ```
 
 `connect` / `ConnectInfo` still work as before (TDS 7.1, only the login packet
@@ -121,14 +126,15 @@ withConnection pool act = mask $ \restore -> do
 
 ### Large results
 
-`sql` and `rpc` read the whole response before converting it. `foldSql` and
-`foldRpc` process the rows as they arrive, with at most a few packets in
-memory:
+`query`, `sql` and `rpc` read the whole result before returning it. `fold`
+(and `foldSql` / `foldRpc` for the original API) process the rows as they
+arrive, with at most a few packets in memory:
 
 ```haskell
-n <- foldSql conn "SELECT id, name FROM customers" 0 $ \acc (i, name) -> do
-  T.hPutStrLn h (T.pack (show (i :: Int)) <> "," <> name)
-  return (acc + 1 :: Int)
+n <- fold conn "SELECT id, name FROM customers WHERE active = @a" ["@a" =: True] 0 $
+  \acc (i, name) -> do
+    T.hPutStrLn h (T.pack (show (i :: Int)) <> "," <> name)
+    return (acc + 1 :: Int)
 ```
 
 Throwing from the folding function stops the query (it is cancelled, see
@@ -147,7 +153,7 @@ seconds (or on an I/O or protocol error) is the connection closed and marked
 broken (`isBroken`).
 
 ```haskell
-r <- timeout 5000000 $ sql conn "SELECT ..."   -- gives up after 5 seconds
+r <- timeout 5000000 $ query_ conn "SELECT ..."   -- gives up after 5 seconds
 ```
 
 A cancelled statement is not rolled back automatically: inside an explicit

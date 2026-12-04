@@ -5,10 +5,14 @@
 -- |
 -- SQL Server client library implemented in Haskell
 --
--- 'sql' function is useful for execution of plain sql text.
--- Also 'rpc' function is useful for stored procedure RPC with input/output parameters.
+-- * 'query', 'execute', 'fold' and 'queryMultiple' run statements with named
+--   parameters and convert the rows to records or tuples ('FromRow'). This is
+--   the recommended API (since 0.7).
+-- * 'sql' runs plain SQL text and 'rpc' calls stored procedures with
+--   input / output parameters (the original API, unchanged).
 --
--- [Usage Example](https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs)
+-- [Usage Example (query API)](https://github.com/mitsuji/mssql-simple-example/blob/master/query/Main.hs),
+-- [Usage Example (sql / rpc)](https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs)
 
 
 module Database.MSSQLServer.Query (
