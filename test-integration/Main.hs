@@ -9,7 +9,9 @@ module Main (main) where
 import Test.Hspec
 
 import Control.Exception (ErrorCall(..), throwIO, try, SomeException)
-import Control.Monad (forM_)
+import Control.Monad (forM, forM_)
+import Control.Concurrent (forkIO)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Data.Fixed (Fixed(..))
 import Data.Maybe (fromMaybe)
 import qualified Data.ByteString as B
@@ -65,6 +67,12 @@ spec info = do
         Right rs -> map fromOnly rs `shouldBe` [1]
         -- a server that forces encryption refuses ENCRYPT_NOT_SUP
         Left e -> pendingWith ("server refused an unencrypted login: " <> show (e :: SomeException))
+    it "encrypts the whole session when asked (ENCRYPT_ON)" $
+      withConn info { connectEncryption = 0x01 } $ \conn -> do
+        rs <- sql conn "SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID" :: IO [Only T.Text]
+        map fromOnly rs `shouldBe` ["TRUE"]
+        many <- sql conn "SELECT TOP 5000 REPLICATE(N'x', 100) FROM sys.all_objects a CROSS JOIN sys.all_objects b" :: IO [Only T.Text]
+        length many `shouldBe` 5000
     it "reports a wrong password as AuthError" $ do
       r <- try $ connect info { connectPassword = "wrong password" }
       case r of
@@ -128,6 +136,19 @@ spec info = do
       _ <- try (sql conn "SELECT 1/0" :: IO [Only Int]) :: IO (Either QueryError [Only Int])
       rs <- sql conn "SELECT 3" :: IO [Only Int]
       map fromOnly rs `shouldBe` [3]
+
+  describe "Connection" $ do
+    it "serializes requests from several threads" $ withConn info $ \conn -> do
+      vars <- forM [1..8 :: Int] $ \i -> do
+        v <- newEmptyMVar
+        _ <- forkIO $ (try (forM [1..20 :: Int] $ \j ->
+                 sql conn (T.pack ("SELECT " <> show (i * 1000 + j))) :: IO [Only Int])) >>= putMVar v
+        return (i, v)
+      forM_ vars $ \(i, v) -> do
+        r <- takeMVar v
+        case r of
+          Left e -> expectationFailure (show (e :: SomeException))
+          Right rss -> map (map fromOnly) rss `shouldBe` [ [i * 1000 + j] | j <- [1..20] ]
 
   describe "rpc" $ do
     it "sends decimal parameters with the right scale" $ withConn info $ \conn -> do

@@ -130,20 +130,16 @@ module Database.MSSQLServer.Query (
 
 import Data.Typeable(Typeable)
 
-import Network.Socket (Socket)
-import Network.Socket.ByteString (recv)
-import Network.Socket.ByteString.Lazy (sendAll)
 
 import qualified Data.Text as T
 
-import qualified Data.Binary.Get as Get
-import qualified Data.Binary.Put as Put
 
-import Control.Exception (Exception(..),throwIO,onException)
+import Control.Exception (Exception(..),SomeException,throwIO,onException,mask,catch)
 
 import Database.Tds.Message
 
-import Database.MSSQLServer.Connection (Connection(..))
+import Database.MSSQLServer.Connection (Connection)
+import Database.MSSQLServer.Internal.Socket (exchange)
 import Database.MSSQLServer.Query.Only
 import Database.MSSQLServer.Query.Row
 import Database.MSSQLServer.Query.ResultSet
@@ -165,9 +161,8 @@ instance Exception QueryError
 
 
 sql :: ResultSet a => Connection -> T.Text -> IO a
-sql (Connection sock ps) query = do
-  sendAll sock $ Put.runPut $ putClientMessage ps $ CMSqlBatch $ SqlBatch query
-  TokenStreams tss <- readMessage sock $ Get.runGetIncremental getServerMessage
+sql conn query = do
+  TokenStreams tss <- exchange conn $ CMSqlBatch $ SqlBatch query
 
   case parse responseParser tss of
     [] -> fail "sql: failed to parse token streams"
@@ -181,9 +176,8 @@ sql (Connection sock ps) query = do
 
 
 rpc :: (RpcQuerySet a, RpcResponseSet b) => Connection -> a -> IO b
-rpc (Connection sock ps) queries = do
-  sendAll sock $ Put.runPut $ putClientMessage ps $ CMRpcRequest $ toRpcRequest queries
-  TokenStreams tss <- readMessage sock $ Get.runGetIncremental getServerMessage
+rpc conn queries = do
+  TokenStreams tss <- exchange conn $ CMRpcRequest $ toRpcRequest queries
 
   case parse rpcResponseSetParser tss of
     [] -> fail "rpc: failed to parse token streams"
@@ -191,25 +185,24 @@ rpc (Connection sock ps) queries = do
 
 
 
+-- | Run the action in a transaction.
+--
+-- The transaction is committed when the action finishes, and rolled back when
+-- the action (or the commit) throws an exception, including an asynchronous one.
+-- The exception from the action is re-thrown; a failure of the rollback itself
+-- is ignored so that it does not hide the original exception.
 withTransaction :: Connection -> IO a -> IO a
-withTransaction conn act = do
+withTransaction conn act = mask $ \restore -> do
   begin
-  r <- act `onException` rollback
-  commit
+  r <- restore act `onException` rollbackQuietly
+  commit `onException` rollbackQuietly
   return r
     where
       begin = sql conn $ T.pack "BEGIN TRANSACTION" :: IO ()
       commit = sql conn $ T.pack "COMMIT TRANSACTION" :: IO ()
-      rollback = sql conn $ T.pack "ROLLBACK TRANSACTION":: IO ()
+      rollback = sql conn $ T.pack "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION":: IO ()
+      rollbackQuietly = rollback `catch` \e -> const (return ()) (e :: SomeException)
 
-
-
-readMessage :: Socket -> Get.Decoder a -> IO a
-readMessage sock decoder = do
-  bs <- recv sock 512 -- [TODO] optimize
-  case Get.pushChunk decoder bs of
-    Get.Done _ _ msg -> return msg
-    decoder' -> readMessage sock decoder'
 
 
 

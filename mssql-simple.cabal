@@ -41,6 +41,7 @@ library
                     Database.MSSQLServer.Query.RpcResponseSet
                     Database.MSSQLServer.Query.Template
                     Database.MSSQLServer.Query.TokenStreamParser
+  other-modules:    Database.MSSQLServer.Internal.Socket
   build-depends:    base             >= 4.16 && < 5
                   , ms-tds           >= 0.4.1 && < 0.5
                   , binary           >= 0.8.8 && < 0.9
