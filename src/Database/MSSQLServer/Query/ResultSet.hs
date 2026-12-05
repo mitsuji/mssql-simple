@@ -33,7 +33,9 @@ errorDone :: Parser TokenStream
 errorDone = do
   _  <- many $ satisfy $ not . isTSError
   ts <- satisfy isTSError
-  _  <- many $ satisfy $ not . isTSDoneOrDoneProc -- [MEMO] skip Info
+  -- [MEMO] skip the rest of the response: the batch may go on with
+  -- further statements after a non-fatal error (DONE with the more bit)
+  _  <- many $ satisfy $ not . isFinalTSDoneOrDoneProc
   _  <- satisfy isFinalTSDoneOrDoneProc
   return ts
   where

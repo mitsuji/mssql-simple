@@ -37,8 +37,10 @@ errorDone :: Parser TokenStream
 errorDone = do
   _  <- many $ satisfy $ not . isTSError
   ts <- satisfy isTSError
-  _  <- many $ satisfy $ not . isFinalTSDoneProc
-  _  <- satisfy isFinalTSDoneProc
+  -- [MEMO] up to the DONEPROC of this RPC; the server goes on with the
+  -- next RPC of the request (DONEPROC with the more bit)
+  _  <- many $ satisfy $ not . isTSDoneProc
+  _  <- satisfy isTSDoneProc
   return ts
 
 trySatisfy :: (TokenStream -> Bool) -> Parser' TokenStream

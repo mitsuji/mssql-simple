@@ -1,0 +1,169 @@
+name: CI
+
+# ms-tds is checked out next to this repository (the branch MS_TDS_REF). For
+# mssql-simple-private, ms-tds-private is read with the token in the secret
+# MS_TDS_TOKEN.
+
+# To save Actions minutes, a push builds only the oldest and the newest GHC
+# (and SQL Server) and skips changes to documentation only; a manual run
+# (Actions > CI > Run workflow) or a pull request runs the full matrix.
+on:
+  push:
+    paths-ignore: ['docs/**', '**.md', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # ms-tds-private / ms-tds next to mssql-simple-private / mssql-simple
+  MS_TDS_REPO: ${{ endsWith(github.repository, '-private') && 'mitsuji/ms-tds-private' || 'mitsuji/ms-tds' }}
+  MS_TDS_REF: release/0.4.1
+
+jobs:
+  build:
+    name: GHC ${{ matrix.ghc }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ghc: ${{ fromJSON(github.event_name == 'push' && '["9.2.8", "9.12.2"]' || '["9.2.8", "9.4.8", "9.6.7", "9.8.4", "9.10.3", "9.12.2"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mssql-simple-private
+
+      - name: Checkout ms-tds (${{ env.MS_TDS_REF }})
+        id: tds_branch
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MS_TDS_REPO }}
+          ref: ${{ env.MS_TDS_REF }}
+          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
+          path: ms-tds-private
+
+      - name: Checkout ms-tds (master)
+        if: steps.tds_branch.outcome != 'success'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MS_TDS_REPO }}
+          ref: master
+          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
+          path: ms-tds-private
+
+      # GHC 9.2 / 9.4 link with -fuse-ld=gold, which newer runner images lack.
+      - name: Install the gold linker
+        if: startsWith(matrix.ghc, '9.2') || startsWith(matrix.ghc, '9.4')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils-gold || sudo apt-get install -y binutils
+          command -v ld.gold
+
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: ${{ matrix.ghc }}
+          cabal-version: latest
+
+      - name: Configure
+        working-directory: mssql-simple-private
+        run: |
+          cabal update
+          cabal configure --enable-tests
+          cabal build all --dry-run
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-${{ runner.os }}-${{ matrix.ghc }}-${{ hashFiles('mssql-simple-private/dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-${{ runner.os }}-${{ matrix.ghc }}-
+
+      - name: Build
+        working-directory: mssql-simple-private
+        run: cabal build all
+
+      - name: Unit tests
+        working-directory: mssql-simple-private
+        run: cabal test mssql-simple-test --test-show-details=direct
+
+  integration:
+    name: SQL Server ${{ matrix.mssql }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mssql: ${{ fromJSON(github.event_name == 'push' && '["2017-latest", "2022-latest"]' || '["2017-latest", "2019-latest", "2022-latest"]') }}
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:${{ matrix.mssql }}
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: 'Ci_Passw0rd!'
+        ports:
+          - 1433:1433
+    env:
+      MSSQL_HOST: localhost
+      MSSQL_PORT: '1433'
+      MSSQL_USER: sa
+      MSSQL_PASSWORD: 'Ci_Passw0rd!'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mssql-simple-private
+
+      - name: Checkout ms-tds (${{ env.MS_TDS_REF }})
+        id: tds_branch
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MS_TDS_REPO }}
+          ref: ${{ env.MS_TDS_REF }}
+          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
+          path: ms-tds-private
+
+      - name: Checkout ms-tds (master)
+        if: steps.tds_branch.outcome != 'success'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MS_TDS_REPO }}
+          ref: master
+          token: ${{ secrets.MS_TDS_TOKEN || github.token }}
+          path: ms-tds-private
+
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: '9.6.7'
+          cabal-version: latest
+
+      - name: Configure
+        working-directory: mssql-simple-private
+        run: |
+          cabal update
+          cabal configure --enable-tests
+          cabal build all --dry-run
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-${{ runner.os }}-9.6.7-${{ hashFiles('mssql-simple-private/dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-${{ runner.os }}-9.6.7-
+
+      - name: Build
+        working-directory: mssql-simple-private
+        run: cabal build mssql-simple-integration
+
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/localhost/1433) 2>/dev/null; then sleep 10; exit 0; fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Integration tests
+        working-directory: mssql-simple-private
+        run: cabal test mssql-simple-integration --test-show-details=direct
