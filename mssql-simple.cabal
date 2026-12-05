@@ -14,6 +14,8 @@ license-file:        LICENSE
 build-type:          Simple
 extra-doc-files:     README.md
                      ChangeLog.md
+extra-source-files:  test/data/*.pem
+                     test/data/*.key
 tested-with:         GHC == 9.2.8
                    , GHC == 9.4.8
                    , GHC == 9.6.7
@@ -65,12 +67,19 @@ test-suite mssql-simple-test
   default-language: Haskell2010
   other-modules:    ParamSpec
                     ResultSetSpec
+                    FakeServer
+                    ConnectionSpec
   build-depends:    base
                   , mssql-simple
                   , ms-tds
                   , bytestring
                   , text
                   , mtl
+                  , binary
+                  , network
+                  , tls
+                  , data-default-class
+                  , time
                   , hspec       >= 2.7  && < 2.12
                   , QuickCheck  >= 2.14 && < 2.16
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N
