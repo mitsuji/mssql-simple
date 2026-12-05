@@ -1,4 +1,4 @@
-packages: .
+packages: . mssql-simple-entra
 
 -- When ms-tds is checked out next to this repository (../ms-tds), build
 -- against it instead of the release on Hackage. Its version must be in the

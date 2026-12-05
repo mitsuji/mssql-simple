@@ -28,7 +28,7 @@ class Row a where
 instance (Data a) => Row (Only a) where
   fromListOfRawBytes [m1] [b1] = Only d1
     where
-      !d1 = fromRawBytes (mcdTypeInfo m1) b1
+      !d1 = fromRawBytesV (mcdTypeInfo m1) b1
   fromListOfRawBytes _ _ = error "fromListOfRawBytes: List length must be 1"
 
 -- [MEMO] using Template Haskell
@@ -39,7 +39,7 @@ forM [2..30] $ \n -> do
 --instance (Data a1, Data a2) => Row (a1,a2) where
 --  fromListOfRawBytes [m1,m2] [b1,b2] = (d1,d2)
 --    where
---      !d1 = fromRawBytes (mcdTypeInfo m1) b1
+--      !d1 = fromRawBytesV (mcdTypeInfo m1) b1
 --      !d2 = fromRawBytes (mcdTypeInfo m2) b2
 --  fromListOfRawBytes _ _ = error "fromListOfRawBytes: List length must be 2"
 --

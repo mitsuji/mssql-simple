@@ -37,6 +37,9 @@ module Database.MSSQLServer.Query.RpcQuerySet ( RpcQuerySet (..)
                                               , ntextVal
                                               , binaryVal
                                               , varbinaryVal
+                                              , varcharMaxVal
+                                              , nvarcharMaxVal
+                                              , varbinaryMaxVal
                                               , imageVal
 
                                               , bitRef
@@ -221,12 +224,12 @@ decimalScale = digits . resolution
     digits r = if r <= 1 then 0 else 1 + digits (r `div` 10)
 
 
--- [MEMO] lengths of (n)char / (n)varchar / (var)binary are limited to 8000 bytes
---        without the (max) types (PLP), which are not supported yet.
+-- [MEMO] lengths of (n)char / (n)varchar / (var)binary are limited to 8000 bytes;
+--        longer values need the (max) types (varcharMaxVal etc., TDS 7.2+).
 checkedLen :: String -> Int -> Word16
 checkedLen tn len
   | len <= 8000 = fromIntegral len
-  | otherwise = error $ tn <> ": value is longer than 8000 bytes (" <> show len <> " bytes). (max) types are not supported yet."
+  | otherwise = error $ tn <> ": value is longer than 8000 bytes (" <> show len <> " bytes). Use varcharMaxVal / nvarcharMaxVal / varbinaryMaxVal (TDS 7.2+)."
 
 utf16Len :: T.Text -> Int
 utf16Len = B.length . TE.encodeUtf16LE
@@ -474,3 +477,17 @@ imageDefRef :: RpcParamName -> Int -> RpcParam (Maybe B.ByteString)
 imageDefRef name len = RpcParamDefRef name (TIImage (fromIntegral len)) Nothing
 
 
+
+
+
+-- | varchar(max) parameter (TDS 7.2 or later: use 'connectWith')
+varcharMaxVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
+varcharMaxVal name v = RpcParamVal name (TIBigVarChar 0xffff (Collation 0x00000000 0x00)) v
+
+-- | nvarchar(max) parameter (TDS 7.2 or later: use 'connectWith')
+nvarcharMaxVal :: RpcParamName -> (Maybe T.Text) -> RpcParam (Maybe T.Text)
+nvarcharMaxVal name v = RpcParamVal name (TINVarChar 0xffff (Collation 0x00000000 0x00)) v
+
+-- | varbinary(max) parameter (TDS 7.2 or later: use 'connectWith')
+varbinaryMaxVal :: RpcParamName -> (Maybe B.ByteString) -> RpcParam (Maybe B.ByteString)
+varbinaryMaxVal name v = RpcParamVal name (TIBigVarBinary 0xffff) v

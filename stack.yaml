@@ -7,5 +7,5 @@ packages:
 - .
 
 extra-deps:
-- ms-tds-0.4.1.0
+- ms-tds-0.5.0.0
 #- ../ms-tds

@@ -1,5 +1,6 @@
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE BangPatterns #-}
 
 -- |
 -- SQL Server client library implemented in Haskell
@@ -12,7 +13,20 @@
 
 module Database.MSSQLServer.Query (
                                   -- * SQL Text Query
-                                  -- $use_sql
+                                  -- $streaming
+-- 'sql' and 'rpc' read the whole response before converting it. For large
+-- results, 'foldSql' and 'foldRpc' process the rows as they arrive:
+--
+-- > import qualified Data.Text as T
+-- >
+-- > exportCsv :: Connection -> Handle -> IO Int
+-- > exportCsv conn h =
+-- >   foldSql conn "SELECT id, name FROM customers" 0 $ \n (i, name) -> do
+-- >     hPutStrLn h (show (i :: Int) <> "," <> T.unpack name)
+-- >     return (n + 1)
+
+
+-- $use_sql
                                     sql
                                     
                                   -- ** ResultSet
@@ -22,7 +36,12 @@ module Database.MSSQLServer.Query (
                                   , Only (..)
                                   , RowCount (..)
                                   , ReturnStatus (..)
-                                  
+
+                                  -- * Streaming
+                                  -- $streaming
+                                  , foldSql
+                                  , foldRpc
+
                                   -- * RPC Query
                                   -- $use_rpc
                                   , rpc
@@ -70,6 +89,9 @@ module Database.MSSQLServer.Query (
                                   , ntextVal
                                   , binaryVal
                                   , varbinaryVal
+                                  , varcharMaxVal
+                                  , nvarcharMaxVal
+                                  , varbinaryMaxVal
                                   , imageVal
 
                                   , bitRef
@@ -130,20 +152,16 @@ module Database.MSSQLServer.Query (
 
 import Data.Typeable(Typeable)
 
-import Network.Socket (Socket)
-import Network.Socket.ByteString (recv)
-import Network.Socket.ByteString.Lazy (sendAll)
 
 import qualified Data.Text as T
 
-import qualified Data.Binary.Get as Get
-import qualified Data.Binary.Put as Put
 
-import Control.Exception (Exception(..),throwIO,onException)
+import Control.Exception (Exception(..),SomeException,throwIO,onException,mask,catch,evaluate)
 
 import Database.Tds.Message
 
-import Database.MSSQLServer.Connection (Connection(..))
+import Database.MSSQLServer.Connection (Connection)
+import Database.MSSQLServer.Internal.Socket (exchange, exchangeWith, Request(..))
 import Database.MSSQLServer.Query.Only
 import Database.MSSQLServer.Query.Row
 import Database.MSSQLServer.Query.ResultSet
@@ -165,9 +183,8 @@ instance Exception QueryError
 
 
 sql :: ResultSet a => Connection -> T.Text -> IO a
-sql (Connection sock ps) query = do
-  sendAll sock $ Put.runPut $ putClientMessage ps $ CMSqlBatch $ SqlBatch query
-  TokenStreams tss <- readMessage sock $ Get.runGetIncremental getServerMessage
+sql conn query = do
+  TokenStreams tss <- exchange conn $ ReqSqlBatch $ SqlBatch query
 
   case parse responseParser tss of
     [] -> fail "sql: failed to parse token streams"
@@ -181,9 +198,8 @@ sql (Connection sock ps) query = do
 
 
 rpc :: (RpcQuerySet a, RpcResponseSet b) => Connection -> a -> IO b
-rpc (Connection sock ps) queries = do
-  sendAll sock $ Put.runPut $ putClientMessage ps $ CMRpcRequest $ toRpcRequest queries
-  TokenStreams tss <- readMessage sock $ Get.runGetIncremental getServerMessage
+rpc conn queries = do
+  TokenStreams tss <- exchange conn $ ReqRpc $ toRpcRequest queries
 
   case parse rpcResponseSetParser tss of
     [] -> fail "rpc: failed to parse token streams"
@@ -191,25 +207,69 @@ rpc (Connection sock ps) queries = do
 
 
 
+-- | Run a SQL batch and fold over the rows of its result sets as they arrive,
+-- without holding the whole result in memory (at most a few packets are
+-- buffered). Every result set must have the row type @r@.
+--
+-- An error in the batch is thrown as 'QueryError' after the end of the
+-- response (rows before it have been folded). When the folding function
+-- throws, or the fold is interrupted by an asynchronous exception, the
+-- request is cancelled and the connection stays usable.
+--
+-- > total <- foldSql conn "SELECT amount FROM orders" 0 $ \acc (Only x) -> return (acc + x)
+foldSql :: Row r => Connection -> T.Text -> a -> (a -> r -> IO a) -> IO a
+foldSql conn query = foldResponse conn $ ReqSqlBatch $ SqlBatch query
+
+-- | Like 'foldSql' for an RPC request, e.g. a parameterized query with
+-- 'SP_ExecuteSql'. Output parameters and return values are ignored.
+foldRpc :: (RpcQuerySet q, Row r) => Connection -> q -> a -> (a -> r -> IO a) -> IO a
+foldRpc conn queries = foldResponse conn $ ReqRpc $ toRpcRequest queries
+
+foldResponse :: Row r => Connection -> Request -> a -> (a -> r -> IO a) -> IO a
+foldResponse conn req z f = exchangeWith conn req $ \next -> go next Nothing Nothing z
+  where
+    go next mcd err !acc = do
+      m <- next
+      case m of
+        Nothing -> maybe (return acc) (throwIO . QueryError) err
+        Just ts -> do
+          (mcd', err', acc') <- steps ts mcd err acc
+          go next mcd' err' acc'
+
+    steps [] mcd err acc = return (mcd, err, acc)
+    steps (t:ts) mcd err !acc = case t of
+      TSColMetaData cmd -> steps ts ((\(ColMetaData x) -> x) <$> cmd) err acc
+      TSRow rcds -> case mcd of
+        Nothing -> fail "foldSql: a row without COLMETADATA"
+        Just mcds -> do
+          r <- evaluate $ fromListOfRawBytes mcds (rawBytes <$> rcds)
+          acc' <- f acc r
+          steps ts mcd err acc'
+      TSError info -> steps ts mcd (maybe (Just info) Just err) acc
+      _ -> steps ts mcd err acc
+
+    rawBytes (RCDOrdinal dt) = dt
+    rawBytes (RCDLarge _ _ dt) = dt
+
+
+-- | Run the action in a transaction.
+--
+-- The transaction is committed when the action finishes, and rolled back when
+-- the action (or the commit) throws an exception, including an asynchronous one.
+-- The exception from the action is re-thrown; a failure of the rollback itself
+-- is ignored so that it does not hide the original exception.
 withTransaction :: Connection -> IO a -> IO a
-withTransaction conn act = do
+withTransaction conn act = mask $ \restore -> do
   begin
-  r <- act `onException` rollback
-  commit
+  r <- restore act `onException` rollbackQuietly
+  commit `onException` rollbackQuietly
   return r
     where
       begin = sql conn $ T.pack "BEGIN TRANSACTION" :: IO ()
       commit = sql conn $ T.pack "COMMIT TRANSACTION" :: IO ()
-      rollback = sql conn $ T.pack "ROLLBACK TRANSACTION":: IO ()
+      rollback = sql conn $ T.pack "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION":: IO ()
+      rollbackQuietly = rollback `catch` \e -> const (return ()) (e :: SomeException)
 
-
-
-readMessage :: Socket -> Get.Decoder a -> IO a
-readMessage sock decoder = do
-  bs <- recv sock 512 -- [TODO] optimize
-  case Get.pushChunk decoder bs of
-    Get.Done _ _ msg -> return msg
-    decoder' -> readMessage sock decoder'
 
 
 

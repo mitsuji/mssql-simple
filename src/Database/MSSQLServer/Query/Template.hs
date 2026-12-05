@@ -9,12 +9,19 @@ module Database.MSSQLServer.Query.Template ( rowTupleQ
                                            , rpcResultSetTupleQ
                                            , rpcQuerySetTupleQ
                                            , rpcParamSetTupleQ
+                                           , fromRawBytesV
                                            ) where
 
 import Data.Monoid((<>))
 import Database.Tds.Message
 import Language.Haskell.TH
 import Data.List (foldl')
+
+
+-- | 'fromRawBytes' that also accepts sql_variant values (converted from the
+-- type the variant holds).
+fromRawBytesV :: Data a => TypeInfo -> RawBytes -> a
+fromRawBytesV ti rb = uncurry fromRawBytes (unwrapVariant ti rb)
 
 
 
@@ -56,7 +63,7 @@ rowTuple n =
     d :: Int -> Dec
     d i = ValD (BangP (VarP (mkName $ "d" <> show i)))
       (NormalB (AppE
-                 (AppE (VarE 'fromRawBytes)
+                 (AppE (VarE 'fromRawBytesV)
                    (AppE (VarE (mkName "mcdTypeInfo")) (VarE (mkName $ "m" <> show i)))
                  )
                  (VarE (mkName $ "b" <> show i))
@@ -196,7 +203,7 @@ rpcOutputSetTuple n =
      (map (\i->ValD (BangP (VarP (mkName $ "d" <> show i)))
                (NormalB (AppE
                          (AppE
-                           (VarE (mkName "fromRawBytes"))
+                           (VarE 'fromRawBytesV)
                            (AppE (VarE (mkName "rvTypeInfo")) (VarE (mkName $ "r" <> show i)))
                          )
                          (AppE (VarE (mkName "rvRawBytes")) (VarE (mkName $ "r" <> show i))))

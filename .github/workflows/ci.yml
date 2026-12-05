@@ -56,7 +56,7 @@ jobs:
         run: cabal build all
 
       - name: Unit tests
-        run: cabal test mssql-simple-test --test-show-details=direct
+        run: cabal test mssql-simple-test mssql-simple-entra-test --test-show-details=direct
 
   integration:
     name: SQL Server ${{ matrix.mssql }}
@@ -109,6 +109,11 @@ jobs:
             sleep 2
           done
           exit 1
+
+      - name: Install a test certificate
+        run: |
+          scripts/mssql-test-cert.sh ${{ job.services.mssql.id }} $RUNNER_TEMP/certs
+          echo "MSSQL_CA_FILE=$RUNNER_TEMP/certs/ca.pem" >> $GITHUB_ENV
 
       - name: Integration tests
         run: cabal test mssql-simple-integration --test-show-details=direct

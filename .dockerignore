@@ -1,0 +1,4 @@
+dist-newstyle/
+.stack-work/
+.git/
+cabal.project.local
