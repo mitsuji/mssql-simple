@@ -5,7 +5,12 @@ This is a Haskell implementation of client library for Microsoft SQL Server.
 
 ## Usage Example
 
-https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
+* Query API (`query` / `execute`, since 0.7):
+  https://github.com/mitsuji/mssql-simple-example/blob/master/query/Main.hs
+* Original API (`sql` / `rpc`):
+  https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
+* Azure SQL Database with a managed identity and a connection pool:
+  https://github.com/mitsuji/mssql-simple-example/blob/master/azure/Main.hs
 
 
 ## Connecting
@@ -29,8 +34,8 @@ main = do
                                         , csTrustServerCertificate = True
                                         }
   bracket (connectWith settings) close $ \conn -> do
-    rs <- sql conn "SELECT 2 + 2" :: IO [Only Int]
-    print rs
+    [Only n] <- query_ conn "SELECT 2 + 2" :: IO [Only Int]
+    print n
 ```
 
 `connect` / `ConnectInfo` still work as before (TDS 7.1, only the login packet
@@ -58,6 +63,62 @@ On Container Apps, enable a managed identity for the app, create a database
 user for it (`CREATE USER [my-app] FROM EXTERNAL PROVIDER;` plus roles) and set
 `AZURE_CLIENT_ID` when the identity is user-assigned. Both the Proxy and the
 Redirect connection policies are supported.
+
+## Queries
+
+```haskell
+{-# LANGUAGE OverloadedStrings, DeriveGeneric, DeriveAnyClass #-}
+import Database.MSSQLServer.Connection
+import Database.MSSQLServer.Query
+
+data Customer = Customer { customerId :: Int, customerName :: Text, email :: Maybe Text }
+  deriving (Show, Generic, FromRow)
+
+findCustomers :: Connection -> Text -> IO [Customer]
+findCustomers conn prefix =
+  query conn "SELECT id, name, email FROM customers WHERE name LIKE @p + '%'" ["@p" =: prefix]
+
+rename :: Connection -> Int -> Text -> IO Int64   -- rows affected
+rename conn i name =
+  execute conn "UPDATE customers SET name = @name WHERE id = @id" ["@id" =: i, "@name" =: name]
+```
+
+* Parameters (`"@name" =: value`) are sent with `sp_executesql`; their SQL
+  types come from the Haskell types (`Int` is `bigint`, `Text` is
+  `nvarchar(4000)` or `nvarchar(max)`, `Day` is `date`, `UTCTime` is
+  `datetime2`, `Maybe a` is a nullable `a` ...).
+* Rows convert to tuples, `Only a`, or records with `deriving (Generic, FromRow)`
+  (columns are matched by position).
+* `query_` / `execute_` take no parameters; `fold` processes rows as they
+  arrive; `queryMultiple` reads several result sets of different types.
+* Errors are thrown as `SqlError` (number, severity, message ... of every
+  error), conversion failures as `ConversionError`; INFO messages
+  (`PRINT`) go to `setMessageHandler` / `csOnMessage`.
+* `withTransactionLevel Serializable conn action`.
+
+### Stored procedures, output parameters, table-valued parameters
+
+```haskell
+-- CREATE PROCEDURE dbo.AddCustomer @name nvarchar(50), @id int OUTPUT AS ...
+out <- callProc_ conn "dbo.AddCustomer" ["@name" =: name, output "@id" (0 :: Int32)]
+newId <- outputValue out "@id" :: IO Int32
+print (returnStatus out)          -- RETURN n
+
+-- result sets of a procedure: callProc conn name params (\results -> nextResult results)
+
+-- CREATE TYPE dbo.IdList AS TABLE (id int)
+cs <- query conn "SELECT c.* FROM customers c JOIN @ids i ON c.id = i.id"
+        ["@ids" =: tvp "dbo.IdList" (map Only ids)] :: IO [Customer]
+```
+
+* `callProc` calls a procedure by name (an RPC); its result sets are read
+  like those of `queryMultiple`, and the output parameters and the return
+  status come back as `Outputs`. `executeWithOutputs` reads the output
+  parameters of a statement (`SELECT @n = COUNT(*) ...`).
+* `tvp` takes tuples, `Only`, or records with `deriving (Generic, ToRow)`.
+  The type name can be empty when calling a procedure.
+
+The original `sql` / `rpc` functions are unchanged.
 
 ### Sharing connections
 
@@ -87,14 +148,15 @@ withConnection pool act = mask $ \restore -> do
 
 ### Large results
 
-`sql` and `rpc` read the whole response before converting it. `foldSql` and
-`foldRpc` process the rows as they arrive, with at most a few packets in
-memory:
+`query`, `sql` and `rpc` read the whole result before returning it. `fold`
+(and `foldSql` / `foldRpc` for the original API) process the rows as they
+arrive, with at most a few packets in memory:
 
 ```haskell
-n <- foldSql conn "SELECT id, name FROM customers" 0 $ \acc (i, name) -> do
-  T.hPutStrLn h (T.pack (show (i :: Int)) <> "," <> name)
-  return (acc + 1 :: Int)
+n <- fold conn "SELECT id, name FROM customers WHERE active = @a" ["@a" =: True] 0 $
+  \acc (i, name) -> do
+    T.hPutStrLn h (T.pack (show (i :: Int)) <> "," <> name)
+    return (acc + 1 :: Int)
 ```
 
 Throwing from the folding function stops the query (it is cancelled, see
@@ -113,7 +175,7 @@ seconds (or on an I/O or protocol error) is the connection closed and marked
 broken (`isBroken`).
 
 ```haskell
-r <- timeout 5000000 $ sql conn "SELECT ..."   -- gives up after 5 seconds
+r <- timeout 5000000 $ query_ conn "SELECT ..."   -- gives up after 5 seconds
 ```
 
 A cancelled statement is not rolled back automatically: inside an explicit
