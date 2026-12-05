@@ -20,7 +20,7 @@ import Control.Concurrent.MVar
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
 import Numeric.Natural (Natural)
-import Control.Exception (Exception, SomeException, throwIO, catch, onException, mask, try, finally, toException)
+import Control.Exception (Exception, SomeException, throwIO, catch, onException, mask, try, finally, evaluate)
 import Control.Monad (when, unless, void)
 import Data.Bits ((.&.))
 import Data.IORef
@@ -190,13 +190,23 @@ exchangeWith conn req consumer = mask $ \restore -> do
   when broken $ do
     putMVar (connLock conn) ()
     throwIO $ ProtocolError "the connection is broken (a previous request could not be completed)"
+  -- Encode the whole request before sending any of it: a value that cannot
+  -- be encoded (e.g. out of the range of its type) is thrown here and the
+  -- connection stays usable. The transaction descriptor is stable while the
+  -- lock is held.
+  desc <- readIORef (connTxDesc conn)
+  let bytes = Put.runPut $ putClientMessage (connPacketSize conn) (message desc)
+  encoded <- try $ restore $ evaluate (LB.length bytes)
+  case encoded of
+    Left (ex :: SomeException) -> putMVar (connLock conn) () >> throwIO ex
+    Right _ -> return ()
   state <- newMVar Pending
   queue <- newTBQueueIO queueSize
   dropping <- newTVarIO False -- set when the caller is gone: drop what the worker delivers
   ended <- newIORef False
   finished <- newEmptyMVar
   -- the worker owns the lock from here on
-  _ <- forkIO $ worker state queue dropping `finally` (putMVar (connLock conn) () >> putMVar finished ())
+  _ <- forkIO $ worker bytes state queue dropping `finally` (putMVar (connLock conn) () >> putMVar finished ())
   let next = do
         e <- readIORef ended
         if e then return Nothing else do
@@ -224,21 +234,22 @@ exchangeWith conn req consumer = mask $ \restore -> do
     deliver queue dropping item = atomically $
       (readTVar dropping >>= check) `orElse` writeTBQueue queue item
 
-    worker state queue dropping = do
+    message desc
+      | ver >= 0x72000000 = case req of
+          ReqSqlBatch b -> CMSqlBatchH (transactionHeaders desc) b
+          ReqRpc r' -> CMRpcRequestH (transactionHeaders desc) r'
+      | otherwise = case req of
+          ReqSqlBatch b -> CMSqlBatch b
+          ReqRpc r' -> CMRpcRequest r'
+
+    worker bytes state queue dropping = do
       r <- try $ do
         -- the state is held while sending, so that an ATTENTION follows the
         -- whole request
         sent <- modifyMVar state $ \s -> case s of
          Aborted -> return (s, False)
          _ -> do
-          desc <- readIORef (connTxDesc conn)
-          let msg | ver >= 0x72000000 = case req of
-                      ReqSqlBatch b -> CMSqlBatchH (transactionHeaders desc) b
-                      ReqRpc r' -> CMRpcRequestH (transactionHeaders desc) r'
-                  | otherwise = case req of
-                      ReqSqlBatch b -> CMSqlBatch b
-                      ReqRpc r' -> CMRpcRequest r'
-          streamSend st $ Put.runPut $ putClientMessage (connPacketSize conn) msg
+          streamSend st bytes
           return (Running, True)
         when sent $ do
           ack <- readResponse (deliver queue dropping . ITokens)
