@@ -74,8 +74,10 @@ test-suite mssql-simple-test
                     FakeServer
                     ConnectionSpec
                     QueryParamSpec
+                    FromRowSpec
   build-depends:    base
                   , time
+                  , uuid-types
                   , mssql-simple
                   , ms-tds
                   , bytestring

@@ -5,6 +5,7 @@ import qualified ParamSpec
 import qualified ResultSetSpec
 import qualified ConnectionSpec
 import qualified QueryParamSpec
+import qualified FromRowSpec
 
 main :: IO ()
 main = hspec $ do
@@ -12,3 +13,4 @@ main = hspec $ do
   describe "ResultSet" ResultSetSpec.spec
   describe "Connection (fake server)" ConnectionSpec.spec
   describe "query API parameters" QueryParamSpec.spec
+  describe "FromRow" FromRowSpec.spec
