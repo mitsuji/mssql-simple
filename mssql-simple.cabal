@@ -75,6 +75,7 @@ test-suite mssql-simple-test
                     ConnectionSpec
                     QueryParamSpec
                     FromRowSpec
+                    QuerySpec
   build-depends:    base
                   , time
                   , uuid-types
