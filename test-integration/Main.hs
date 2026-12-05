@@ -116,6 +116,14 @@ spec info = do
         Left (QueryError (Info n _ _ _ _ _ _)) -> n `shouldBe` 208
         Right _ -> expectationFailure "no error"
 
+    it "throws QueryError for an error followed by another statement" $ withConn info $ \conn -> do
+      r <- try (sql conn "RAISERROR('x', 16, 1); SELECT 2" :: IO ((), [Only Int]))
+      case r of
+        Left (QueryError (Info n _ _ _ _ _ _)) -> n `shouldBe` 50000
+        Right _ -> expectationFailure "no error"
+      rs <- sql conn "SELECT 3" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [3]
+
     it "keeps the connection usable after an SQL error" $ withConn info $ \conn -> do
       _ <- try (sql conn "SELECT 1/0" :: IO [Only Int]) :: IO (Either QueryError [Only Int])
       rs <- sql conn "SELECT 3" :: IO [Only Int]
@@ -149,6 +157,16 @@ spec info = do
       case r of
         RpcResponse _ () [Only (t :: T.Text)] -> t `shouldBe` "214748.36"
         RpcResponseError e -> expectationFailure (show e)
+
+    it "returns RpcResponseError for a failed RPC followed by another" $ withConn info $ \conn -> do
+      r <- rpc conn ( RpcQuery ("no_such_proc" :: T.Text) ()
+                    , RpcQuery SP_ExecuteSql (nvarcharVal "" (Just "SELECT 1")) )
+             :: IO (RpcResponse () (), RpcResponse () [Only Int])
+      case r of
+        (RpcResponseError (Info n _ _ _ _ _ _), RpcResponse _ () [Only (i :: Int)]) -> (n, i) `shouldBe` (2812, 1)
+        (RpcResponse{}, _) -> expectationFailure "no error"
+        (_, RpcResponseError e) -> expectationFailure (show e)
+        _ -> expectationFailure "unexpected rows"
 
   describe "withTransaction" $ do
     it "rolls back when the action throws" $ withConn info $ \conn -> do
