@@ -2,6 +2,9 @@ module Main (main) where
 
 import Test.Hspec
 import qualified ParamSpec
+import qualified ResultSetSpec
 
 main :: IO ()
-main = hspec $ describe "Param" ParamSpec.spec
+main = hspec $ do
+  describe "Param" ParamSpec.spec
+  describe "ResultSet" ResultSetSpec.spec

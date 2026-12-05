@@ -62,11 +62,13 @@ test-suite mssql-simple-test
   main-is:          Spec.hs
   default-language: Haskell2010
   other-modules:    ParamSpec
+                    ResultSetSpec
   build-depends:    base
                   , mssql-simple
                   , ms-tds
                   , bytestring
                   , text
+                  , mtl
                   , hspec       >= 2.7  && < 2.12
                   , QuickCheck  >= 2.14 && < 2.16
   ghc-options:      -threaded -rtsopts -with-rtsopts=-N

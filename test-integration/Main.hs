@@ -168,6 +168,18 @@ spec info = do
         (_, RpcResponseError e) -> expectationFailure (show e)
         _ -> expectationFailure "unexpected rows"
 
+    it "keeps the connection usable after a parameter is rejected" $ withConn info $ \conn -> do
+      -- the rejected value comes after more than a packet of valid data
+      r <- try (rpc conn (RpcQuery SP_ExecuteSql ( nvarcharVal "" (Just "SELECT 1")
+                                                 , nvarcharVal "" (Just "@a nvarchar(4000), @b nvarchar(4000)")
+                                                 , nvarcharVal "@a" (Just (T.replicate 3000 "x"))
+                                                 , nvarcharVal "@b" (Just (T.replicate 5000 "x")) )) :: IO (RpcResponse () ()))
+      case r of
+        Left (ErrorCall _) -> return ()
+        Right _ -> expectationFailure "the parameter was accepted"
+      rs <- sql conn "SELECT 1" :: IO [Only Int]
+      map fromOnly rs `shouldBe` [1]
+
   describe "withTransaction" $ do
     it "rolls back when the action throws" $ withConn info $ \conn -> do
       sql conn "IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t; CREATE TABLE #t (x int)" :: IO ()
