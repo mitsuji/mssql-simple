@@ -58,6 +58,7 @@ import Control.Monad (when)
 import Control.Exception (Exception(..),SomeException,IOException,throwIO,try,bracketOnError)
 import Control.Concurrent (threadDelay)
 import Data.List (isInfixOf)
+import Data.Char (isDigit)
 
 import qualified Network.TLS as TLS
 import Network.HostName (getHostName)
@@ -407,7 +408,12 @@ data ConnectSettings = ConnectSettings { csHost :: !String
                                        , csEncrypt :: !Encrypt
                                          -- | Do not validate the server certificate (development only)
                                        , csTrustServerCertificate :: !Bool
-                                         -- | Host name expected in the server certificate (defaults to 'csHost')
+                                         -- | Server name for TLS: sent as SNI and expected in the server
+                                         -- certificate (defaults to 'csHost'). Use it to validate the
+                                         -- certificate when connecting with an IP address, an alias or
+                                         -- through a tunnel. It applies to 'csHost' only: after a redirect
+                                         -- (Azure SQL) the certificate is checked against the new host.
+                                         -- SNI is not sent when the name is an IP address.
                                        , csHostNameInCertificate :: !(Maybe String)
                                          -- | PEM file with additional trusted CA certificates (e.g. a private CA)
                                        , csCAFile :: !(Maybe FilePath)
@@ -523,13 +529,15 @@ isTransientError e
 
 connectWithOnce :: ConnectSettings -> IO Connection
 connectWithOnce cs = case csConnectTimeout cs of
-  Nothing -> go (csMaxRedirects cs) (csHost cs) (csPort cs)
-  Just sec -> timeout (sec * 1000000) (go (csMaxRedirects cs) (csHost cs) (csPort cs)) >>= maybe (throwIO ConnectTimeout) return
+  Nothing -> first
+  Just sec -> timeout (sec * 1000000) first >>= maybe (throwIO ConnectTimeout) return
   where
-    go redirects host port = do
+    first = go (csMaxRedirects cs) (csHostNameInCertificate cs) (csHost cs) (csPort cs)
+    -- the server name for TLS: csHostNameInCertificate for csHost, the host itself after a redirect
+    go redirects mServerName host port = do
       addrs <- resolve host (show port)
       r <- bracketOnError (connectAny addrs) Socket.close $ \sock -> do
-        r <- loginWith cs host sock
+        r <- loginWith cs host (maybe host id mServerName) sock
         case r of
           Left _ -> Socket.close sock -- routed elsewhere
           Right _ -> return ()
@@ -538,13 +546,19 @@ connectWithOnce cs = case csConnectTimeout cs of
         Right conn -> return conn
         Left (host', port')
           | redirects <= 0 -> throwIO $ ProtocolError "connect: too many redirects"
-          | otherwise -> go (redirects - 1) (T.unpack host') (fromIntegral port')
+          | otherwise -> go (redirects - 1) Nothing (T.unpack host') (fromIntegral port')
 
 
--- | Log in on a connected socket. Left: the server routes the client to
--- another server.
-loginWith :: ConnectSettings -> String -> Socket -> IO (Either (T.Text, Word16) Connection)
-loginWith cs host sock = do
+-- | An IPv4 or IPv6 address (as opposed to a host name).
+isIpAddress :: String -> Bool
+isIpAddress s = ':' `elem` s || (not (null s) && all (\c -> isDigit c || c == '.') s)
+
+
+-- | Log in on a connected socket. The arguments are the host and the server
+-- name for TLS (SNI and the name in the certificate). Left: the server routes the
+-- client to another server.
+loginWith :: ConnectSettings -> String -> String -> Socket -> IO (Either (T.Text, Word16) Connection)
+loginWith cs host serverName sock = do
   let ps = csPacketSize cs
       useToken = case csAuthentication cs of
         AccessToken _ -> True
@@ -554,12 +568,16 @@ loginWith cs host sock = do
         EncryptMandatory -> 0x01
         EncryptOptional -> 0x00
         EncryptOff -> 0x02
-      certHost = maybe host id $ csHostNameInCertificate cs
       tlsParams strict
-        | csTrustServerCertificate cs = return $ alpn strict $ clientParamsTrustServerCertificate host
-        | otherwise = alpn strict <$> case csCAFile cs of
-            Nothing -> clientParamsValidating host (Just certHost)
-            Just f -> clientParamsValidatingWithCA [f] host (Just certHost)
+        | csTrustServerCertificate cs = return $ adjust strict $ clientParamsTrustServerCertificate serverName
+        | otherwise = adjust strict <$> case csCAFile cs of
+            Nothing -> clientParamsValidating serverName Nothing
+            Just f -> clientParamsValidatingWithCA [f] serverName Nothing
+      adjust strict = noSniForIpAddress . alpn strict
+      -- RFC 6066: SNI is a host name, not an IP address
+      noSniForIpAddress p
+        | isIpAddress (fst $ TLS.clientServerIdentification p) = p { TLS.clientUseServerNameIndication = False }
+        | otherwise = p
       alpn strict p
         | strict = p { TLS.clientHooks = (TLS.clientHooks p) { TLS.onSuggestALPN = return (Just [BC.pack "tds/8.0"]) } }
         | otherwise = p
@@ -634,7 +652,7 @@ loginWith cs host sock = do
       return (st, tss)
     Just EncryptLoginOnly -> do
       -- the legacy mode: the certificate is not validated
-      ctx <- contextNewWith sock (clientParamsTrustServerCertificate host)
+      ctx <- contextNewWith sock (adjust False $ clientParamsTrustServerCertificate serverName)
       TLS.handshake ctx
       TLS.sendData ctx loginMsg
       let st = plainStream sock

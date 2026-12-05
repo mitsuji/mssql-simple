@@ -26,6 +26,7 @@ import Data.Time (getCurrentTime, diffUTCTime)
 
 import Database.Tds.Message
 import Database.Tds.Primitives.Fixed
+import qualified Network.Socket as Socket
 import Database.MSSQLServer.Connection
 import Database.MSSQLServer.Query
 
@@ -428,6 +429,17 @@ certSpec settings mca = case mca of
       case r of
         Left (_ :: SomeException) -> return ()
         Right conn -> close conn >> expectationFailure "connected"
+    it "validates the certificate with csHostNameInCertificate when connecting by IP address" $ do
+      ip <- ipAddressOf (csHost settings)
+      withConnIO (connectWith validating { csHost = ip, csHostNameInCertificate = Just (csHost settings) }) $ \conn -> do
+        rs <- sql conn "SELECT 1" :: IO [Only Int]
+        map fromOnly rs `shouldBe` [1]
+    it "rejects the certificate when connecting by IP address without csHostNameInCertificate" $ do
+      ip <- ipAddressOf (csHost settings)
+      r <- try $ connectWith validating { csHost = ip }
+      case r of
+        Left (_ :: SomeException) -> return ()
+        Right conn -> close conn >> expectationFailure "connected"
     it "connects with TDS 8.0 strict encryption and a validated certificate" $ do
       -- SQL Server in docker may refuse strict connections (error 17821) even with a valid certificate
       r <- try $ connectWith validating { csEncrypt = EncryptStrict }
@@ -437,3 +449,11 @@ certSpec settings mca = case mca of
           rs <- sql conn "SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID" :: IO [Only T.Text]
           close conn
           map fromOnly rs `shouldBe` ["TRUE"]
+
+
+-- | The IPv4 address of a host, as a string.
+ipAddressOf :: String -> IO String
+ipAddressOf host = do
+  addr:_ <- Socket.getAddrInfo (Just Socket.defaultHints { Socket.addrFamily = Socket.AF_INET }) (Just host) Nothing
+  (Just ip, _) <- Socket.getNameInfo [Socket.NI_NUMERICHOST] True False (Socket.addrAddress addr)
+  return ip

@@ -14,6 +14,11 @@
 - `connectionTdsVersion`, `isBroken`, `isTransientError`; `connectWith`
   retries transient errors (`csConnectRetryCount`).
 - `csCAFile`: trust a private CA.
+- `csHostNameInCertificate`: the server name for TLS (SNI and the name in
+  the certificate), e.g. to validate the certificate when connecting with an
+  IP address or through a tunnel. It applies to `csHost` only: after a
+  redirect the certificate is checked against the new host. SNI is not sent
+  for an IP address.
 - `foldSql` / `foldRpc`: process the rows of a large result as they arrive
   (bounded memory). Responses are now read packet by packet for every
   request.
