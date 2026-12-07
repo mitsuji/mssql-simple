@@ -59,7 +59,7 @@ library
                   , template-haskell >= 2.18 && < 2.25
                   , text             >= 1.2.5 && < 2.2
                   , time             >= 1.11 && < 1.15
-                  , tls              >= 1.5  && < 2.2
+                  , tls              >= 1.5  && < 2.7
                   , transformers     >= 0.5  && < 0.7
                   , uuid-types       >= 1.0.5 && < 1.1
 

@@ -2,6 +2,8 @@
 
 ## 0.7.2.0
 
+Revision on Hackage: allow tls 2.2 - 2.6.
+
 - Raw results of `queryMultiple` (results of any shape, e.g. for a driver of
   a generic database interface): `nextResultSet` (the columns of the next
   result set), `nextRow` (the values of a row) and `rowsAffected`.
