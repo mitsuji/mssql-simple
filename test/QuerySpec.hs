@@ -40,6 +40,12 @@ rpcProc b0 =
     le16At s i = fromIntegral (B.index s i) + 256 * fromIntegral (B.index s (i + 1))
     le32At s i = sum [ fromIntegral (B.index s (i + k)) * 256 ^ k | k <- [0 .. 3 :: Int] ]
 
+colName :: MetaColumnData -> T.Text
+colName (MetaColumnData _ _ _ _ n) = n
+
+int :: RawBytes -> Int
+int = fromRawBytes (TIIntN4)
+
 toRequest :: Msg -> Request
 toRequest (Msg 0x01 b) = Batch (sqlText b)
 toRequest (Msg _ b) = Rpc (rpcProc b) b
@@ -209,6 +215,35 @@ spec = do
         a <- queryMultiple conn "SELECT ...; SELECT ..." [] $ \rs -> map fromOnly <$> nextResult rs
         a `shouldBe` [1 :: Int]
         query_ conn "again" >>= (`shouldBe` [1 :: Int]) . map fromOnly
+
+  describe "raw results" $ do
+    let resp = const [ tokDone 0x11 0xc3 2
+                     , cols [(int4, "a")], irow [1], irow [2], doneMore' 2
+                     , cols [(int4, "b")], done 0 ]
+    it "reads the columns and the rows of each result set" $
+      withQueryServer resp $ \_ conn -> do
+        r <- queryMultiple conn "INSERT ...; SELECT ...; SELECT ..." [] $ \rs -> do
+          n0 <- rowsAffected rs
+          Just c1 <- nextResultSet rs
+          n1 <- rowsAffected rs
+          r1 <- nextRow rs
+          r2 <- nextRow rs
+          r3 <- nextRow rs
+          Just c2 <- nextResultSet rs
+          r4 <- nextRow rs
+          end <- nextResultSet rs
+          return ( n0, n1, map colName c1, map colName c2
+                 , fmap (map int) <$> [r1, r2, r3, r4], fmap (const ()) end )
+        r `shouldBe` (0, 2, ["a"], ["b"], [Just [1], Just [2], Nothing, Nothing], Nothing)
+
+    it "skips the rest of a result set" $
+      withQueryServer resp $ \_ conn -> do
+        names <- queryMultiple conn "..." [] $ \rs -> do
+          Just _ <- nextResultSet rs
+          _ <- nextRow rs
+          Just c2 <- nextResultSet rs
+          return (map colName c2)
+        names `shouldBe` ["b"]
 
   describe "callProc / outputs" $ do
     let resp = const [ cols [(int4, "")], irow [7], tokDoneInProc 0x11 0xc1 1
