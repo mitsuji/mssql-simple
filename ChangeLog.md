@@ -1,5 +1,11 @@
 # Changelog for mssql-simple
 
+## 0.7.2.0
+
+- Raw results of `queryMultiple` (results of any shape, e.g. for a driver of
+  a generic database interface): `nextResultSet` (the columns of the next
+  result set), `nextRow` (the values of a row) and `rowsAffected`.
+
 ## 0.7.1.1
 
 - Fix: the tokens of a response were kept in memory until its end, however

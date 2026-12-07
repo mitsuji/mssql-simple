@@ -1,6 +1,6 @@
 cabal-version:       2.4
 name:                mssql-simple
-version:             0.7.1.1
+version:             0.7.2.0
 synopsis:            SQL Server client library implemented in Haskell
 description:         Please see the README on GitHub at <https://github.com/mitsuji/mssql-simple#readme>
 category:            Database
