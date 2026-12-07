@@ -283,8 +283,10 @@ exchangeWith conn req consumer = mask $ \restore -> do
           unless (null ts) $ do
             trackTransaction conn (TokenStreams ts)
             emit ts
+          -- strict: a lazy ack' would keep the tokens of every packet of
+          -- the response until its end
           let ack' = ack || isAttentionAck (TokenStreams ts)
-          if not eom
+          ack' `seq` if not eom
             then goPacket dec' ack'
             else case dec' of
               TokDec _ False -> return ack'
