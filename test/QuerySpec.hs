@@ -14,7 +14,10 @@ import Data.Int (Int32)
 import Data.IORef
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
+import Control.Monad (forM_, unless)
 import GHC.Generics (Generic)
+import GHC.Stats (getRTSStats, getRTSStatsEnabled, gc, gcdetails_live_bytes)
+import System.Mem (performMajorGC)
 
 import Database.Tds.Message
 import Database.MSSQLServer.Connection
@@ -139,10 +142,39 @@ spec = do
         e <- sqlErrorOf (execute conn "INSERT" ["@a" =: (1 :: Int)])
         sqlErrorNumber e `shouldBe` 2627
 
-  describe "fold" $
+  describe "fold" $ do
     it "folds over the rows of the first result set" $
       withQueryServer (const ([cols [(int4, "")]] <> map (irow . pure) [1 .. 100] <> [done 100])) $ \_ conn ->
         fold_ conn "SELECT" (0 :: Int) (\acc (Only i) -> return (acc + i)) `shouldReturn` 5050
+
+    -- a regression test: the tokens of every packet were kept until the end
+    -- of the response (0.7.0.0 - 0.7.1.0)
+    it "runs in bounded memory" $ do
+      enabled <- getRTSStatsEnabled
+      unless enabled $ pendingWith "needs +RTS -T"
+      let n = 200000 :: Int
+          name = T.replicate 50 "x"
+          -- the rows are sent as they are made, in messages of 1000 rows
+          script p = do
+            _ <- acceptLogin defaultLoginOpts p
+            loginOk p
+            serveRequests p $ \_ -> do
+              sendPartial p 4088 0x04 (cols [(int4, "id"), (nvarchar, "name")])
+              forM_ [0, 1000 .. n - 1] $ \i ->
+                sendPartial p 4088 0x04 (mconcat [ nrow j name | j <- [i + 1 .. i + 1000] ])
+              sendMsgChunked p 4088 0x04 (done n)
+          live = do
+            performMajorGC
+            gcdetails_live_bytes . gc <$> getRTSStats
+      withFakeServer script $ \port ->
+        bracket (connectWith (settingsFor port)) close $ \conn -> do
+          base <- live
+          (count, maxLive) <- fold_ conn "SELECT" (0 :: Int, base) $ \(k, m) (i :: Int, _ :: T.Text) -> do
+            m' <- if i `mod` 20000 == 0 then max m <$> live else return m
+            return $! (k + 1, m')
+          count `shouldBe` n
+          -- about 70 MB with the tokens of every packet kept
+          (maxLive - base) `shouldSatisfy` (< 8 * 1024 * 1024)
 
   describe "queryMultiple" $ do
     let resp = const [ cols [(int4, "")], irow [1], doneMore' 1

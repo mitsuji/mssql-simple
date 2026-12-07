@@ -90,7 +90,8 @@ test-suite mssql-simple-test
                   , data-default-class
                   , hspec       >= 2.7  && < 2.12
                   , QuickCheck  >= 2.14 && < 2.16
-  ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+  -- -T: the memory statistics for a test
+  ghc-options:      -threaded -rtsopts "-with-rtsopts=-N -T"
 
 -- Runs against a real SQL Server. Skipped unless MSSQL_HOST is set.
 --   MSSQL_HOST, MSSQL_PORT (1433), MSSQL_USER (sa), MSSQL_PASSWORD, MSSQL_DATABASE (master)
