@@ -1,5 +1,12 @@
 # Changelog for mssql-simple
 
+## 0.7.1.1
+
+- Fix: the tokens of a response were kept in memory until its end, however
+  it was consumed (since 0.7.0.0); `fold` and `foldResult` now run in
+  bounded memory.
+- Allow template-haskell 2.24 (GHC 9.14).
+
 ## 0.7.1.0
 
 The query API (additions only).
