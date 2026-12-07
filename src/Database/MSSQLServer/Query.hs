@@ -28,6 +28,10 @@ module Database.MSSQLServer.Query (
                                   , Results
                                   , nextResult
                                   , foldResult
+                                  -- *** Raw results
+                                  , nextResultSet
+                                  , nextRow
+                                  , rowsAffected
                                   -- ** Parameters
                                   , Param
                                   , (=:)

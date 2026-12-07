@@ -15,6 +15,9 @@ module Database.MSSQLServer.Query.Simple ( query
                                          , Results
                                          , nextResult
                                          , foldResult
+                                         , nextResultSet
+                                         , nextRow
+                                         , rowsAffected
                                          , callProc
                                          , callProc_
                                          , executeWithOutputs
@@ -129,7 +132,10 @@ nextToken rs = do
 drainAll :: Results -> IO ()
 drainAll rs = nextToken rs >>= maybe (return ()) (const (drainAll rs))
 
--- | The metadata of the next result set, if any.
+-- | Go to the next result set: its columns, or 'Nothing' at the end of the
+-- response. The rest of the current result set, if any, is skipped.
+-- With 'nextRow', this reads results of any shape (e.g. for a driver of a
+-- generic database interface).
 nextResultSet :: Results -> IO (Maybe [MetaColumnData])
 nextResultSet rs = do
   m <- nextToken rs
@@ -137,6 +143,29 @@ nextResultSet rs = do
     Nothing -> return Nothing
     Just (TSColMetaData (Just (ColMetaData mcds))) -> return (Just mcds)
     Just _ -> nextResultSet rs
+
+-- | The values of the next row of the current result set, or 'Nothing' at
+-- its end (after 'nextResultSet').
+nextRow :: Results -> IO (Maybe [RawBytes])
+nextRow rs = do
+  m <- nextToken rs
+  case m of
+    Nothing -> return Nothing
+    Just t -> case t of
+      TSRow rcds -> return (Just (map rowValue rcds))
+      TSDone _ -> return Nothing
+      TSDoneInProc _ -> return Nothing
+      TSDoneProc _ -> return Nothing
+      TSColMetaData _ -> modifyIORef (rBuf rs) (t :) >> return Nothing
+      _ -> nextRow rs
+  where
+    rowValue (RCDOrdinal dt) = dt
+    rowValue (RCDLarge _ _ dt) = dt
+
+-- | The number of rows affected by the statements read so far (the sum of
+-- their counts).
+rowsAffected :: Results -> IO Int64
+rowsAffected = readIORef . rCount
 
 -- | Fold over the rows of the current result set.
 foldRows :: FromRow r => Results -> [MetaColumnData] -> a -> (a -> r -> IO a) -> IO a
