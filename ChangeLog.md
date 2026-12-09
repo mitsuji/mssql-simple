@@ -1,5 +1,10 @@
 # Changelog for mssql-simple
 
+## 0.7.4.0
+
+- `resultsOutputs`: the output parameters and the return status of a
+  request read with `queryMultiple` (e.g. with the raw results).
+
 ## 0.7.3.0
 
 - `varchar`, `char` and `text` columns read as `Text`, lazy `Text` and
