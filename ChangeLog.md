@@ -1,5 +1,14 @@
 # Changelog for mssql-simple
 
+## 0.7.5.0
+
+- Columns by name: `fieldNamed` (case-insensitive; the first column of the
+  name), which can be mixed with `field` (by position), and
+  `genericFromRowByName` / `genericFromRowByNameWith` for records (the
+  names of their fields). A row read with `fieldNamed` need not use every
+  column. Columns without a name (e.g. `SELECT COUNT(*)`) are read only
+  with `field`.
+
 ## 0.7.4.0
 
 - `resultsOutputs`: the output parameters and the return status of a
