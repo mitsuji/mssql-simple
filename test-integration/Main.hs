@@ -19,6 +19,7 @@ import Data.Fixed (Fixed(..))
 import Data.Maybe (fromMaybe)
 import qualified Data.ByteString as B
 import qualified Data.Text as T
+import qualified Data.Text.Lazy as LT
 import Data.Time (UTCTime(..), Day, TimeOfDay(..), LocalTime(..), ZonedTime, fromGregorian, secondsToDiffTime)
 import qualified Data.UUID.Types as UUID
 import System.Environment (lookupEnv)
@@ -120,6 +121,16 @@ spec open info = do
     it "reads nvarchar including surrogate pairs" $ withConnIO open $ \conn -> do
       rs <- sql conn "SELECT N'\x20BB7\x91CE\x5BB6'" :: IO [Only T.Text]
       map fromOnly rs `shouldBe` ["\x20BB7\x91CE\x5BB6"]
+
+    it "reads varchar, char and text as Text, in the code page of the collation" $ withConnIO open $ \conn -> do
+      rs <- sql conn (T.concat
+              [ "SELECT CAST(N'\x65E5\x672C\x8A9E' COLLATE Japanese_CI_AS AS varchar(20))"
+              , ", CAST(N'caf\xe9 \x20AC' COLLATE SQL_Latin1_General_CP1_CI_AS AS varchar(20))"
+              , ", CAST(N'\x0416' COLLATE Cyrillic_General_CI_AS AS char(3))"
+              , ", CAST(REPLICATE(CAST(N'\x3042' COLLATE Japanese_CI_AS AS varchar(max)), 1500) AS varchar(max))" -- under TEXTSIZE (4096 bytes) of connect
+              , ", CAST(CAST(N'\x30C6\x30AD\x30B9\x30C8' COLLATE Japanese_CI_AS AS varchar(20)) AS text)"
+              , ", CAST(NULL AS varchar(10))" ]) :: IO [(T.Text, T.Text, String, LT.Text, T.Text, Maybe T.Text)]
+      rs `shouldBe` [("\x65E5\x672C\x8A9E", "caf\xe9 \x20AC", "\x0416  ", LT.replicate 1500 "\x3042", "\x30C6\x30AD\x30B9\x30C8", Nothing)]
 
     it "reads a column whose name is longer than 127 characters" $ withConnIO open $ \conn -> do
       let name = T.replicate 128 "c"
