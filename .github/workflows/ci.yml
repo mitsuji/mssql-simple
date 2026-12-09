@@ -176,3 +176,6 @@ jobs:
       - name: Run the examples
         run: |
           cabal run simple-example
+          cabal run hdbc-example
+          cabal run hrr-example
+          cabal run persistent-example

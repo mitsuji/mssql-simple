@@ -90,5 +90,7 @@ main = bracket (connectWith settings) close $ \conn -> do
 Now go on with the library you use:
 
 - [mssql-simple](mssql-simple): SQL with parameters
-- [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql): HDBC and HRR
-- [persistent-mssql](https://hackage.haskell.org/package/persistent-mssql): persistent
+- [HDBC-mssql](hdbc-mssql): HDBC and HRR
+- [persistent-mssql](persistent-mssql): persistent
+
+or compare them [side by side](comparison).

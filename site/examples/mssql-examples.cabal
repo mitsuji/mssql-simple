@@ -23,3 +23,30 @@ executable simple-example
   hs-source-dirs:   simple
   main-is:          Main.hs
   build-depends:    time
+
+executable hdbc-example
+  import:           example
+  hs-source-dirs:   hdbc
+  main-is:          Main.hs
+  build-depends:    HDBC >= 2.4 && < 2.5
+                  , HDBC-mssql >= 0.2 && < 0.3
+
+executable hrr-example
+  import:           example
+  hs-source-dirs:   hrr
+  main-is:          Main.hs
+  other-modules:    Customers
+  build-depends:    time
+                  , HDBC >= 2.4 && < 2.5
+                  , HDBC-mssql >= 0.2 && < 0.3
+                  , relational-query >= 0.12 && < 0.13
+                  , relational-query-HDBC >= 0.7.2 && < 0.8
+                  , relational-schemas >= 0.1.8 && < 0.2
+
+executable persistent-example
+  import:           example
+  hs-source-dirs:   persistent
+  main-is:          Main.hs
+  build-depends:    persistent >= 2.14 && < 2.19
+                  , persistent-mssql >= 0.1 && < 0.2
+                  , monad-logger >= 0.3 && < 0.4

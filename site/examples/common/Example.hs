@@ -39,6 +39,8 @@ prepareDatabase s = do
   bracket (connectWith s { csDatabase = "master" }) close $ \conn ->
     execute_ conn ("IF DB_ID(N'" <> db <> "') IS NULL CREATE DATABASE [" <> db <> "]") >> return ()
   bracket (connectWith s) close $ \conn -> do
+    -- dbo.notes is made by the persistent example (by migration).
+    _ <- execute_ conn "DROP TABLE IF EXISTS dbo.notes"
     _ <- execute_ conn "DROP TABLE IF EXISTS dbo.customers"
     _ <- execute_ conn (T.unlines
       [ "CREATE TABLE dbo.customers ("

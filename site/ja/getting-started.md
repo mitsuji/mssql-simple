@@ -90,5 +90,7 @@ main = bracket (connectWith settings) close $ \conn -> do
 続きは、使うライブラリのページへ。
 
 - [mssql-simple](mssql-simple)：パラメータ付きの SQL
-- [HDBC-mssql](https://hackage.haskell.org/package/HDBC-mssql)：HDBC と HRR
-- [persistent-mssql](https://hackage.haskell.org/package/persistent-mssql)：persistent
+- [HDBC-mssql](hdbc-mssql)：HDBC と HRR
+- [persistent-mssql](persistent-mssql)：persistent
+
+[ライブラリの比較](comparison)もあります。
