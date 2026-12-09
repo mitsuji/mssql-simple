@@ -18,6 +18,7 @@ module Database.MSSQLServer.Query.Simple ( query
                                          , nextResultSet
                                          , nextRow
                                          , rowsAffected
+                                         , resultsOutputs
                                          , callProc
                                          , callProc_
                                          , executeWithOutputs
@@ -166,6 +167,12 @@ nextRow rs = do
 -- their counts).
 rowsAffected :: Results -> IO Int64
 rowsAffected = readIORef . rCount
+
+-- | The output parameters and the return status read so far: all of them
+-- once 'nextResultSet' has returned 'Nothing' (they come at the end of the
+-- response).
+resultsOutputs :: Results -> IO Outputs
+resultsOutputs = outputs
 
 -- | Fold over the rows of the current result set.
 foldRows :: FromRow r => Results -> [MetaColumnData] -> a -> (a -> r -> IO a) -> IO a

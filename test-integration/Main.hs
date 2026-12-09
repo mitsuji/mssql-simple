@@ -517,6 +517,18 @@ querySpec open = do
     t `shouldSatisfy` (/= Nothing)
     n `shouldBe` 1
 
+  it "reads output parameters with the raw results (resultsOutputs)" $ withConnIO open $ \conn -> do
+    (rows, x) <- queryMultiple conn "SELECT @a AS a; SET @x = @a * 2" ["@a" =: (21 :: Int), output "@x" (0 :: Int)] $ \rs -> do
+      Just _ <- nextResultSet rs
+      r <- nextRow rs
+      Nothing <- nextRow rs
+      Nothing <- nextResultSet rs
+      out <- resultsOutputs rs
+      x <- outputValue out "@x"
+      return (r, x)
+    fmap length rows `shouldBe` Just 1
+    x `shouldBe` (42 :: Int)
+
   it "sends table-valued parameters" $ withConnIO open $ \conn -> do
     _ <- execute_ conn "IF TYPE_ID('dbo.mss_test_items') IS NULL CREATE TYPE dbo.mss_test_items AS TABLE (id int, name nvarchar(max), amount decimal(10,2) NULL)"
     let items = [Item 1 "a" (Just 1.5), Item 2 (T.replicate 5000 "x") Nothing, Item 3 "\x3042" (Just 0)]
