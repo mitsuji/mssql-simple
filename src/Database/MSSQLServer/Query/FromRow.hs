@@ -13,6 +13,10 @@ module Database.MSSQLServer.Query.FromRow ( FromRow (..)
                                           , FromField (..)
                                           , RowParser
                                           , field
+                                          , fieldNamed
+                                          , genericFromRowByName
+                                          , genericFromRowByNameWith
+                                          , GFromRowByName
                                           , dataField
                                           , ConversionError (..)
                                           , Column (..)
@@ -99,52 +103,84 @@ instance FromField LocalTime where fromField = dataField
 instance FromField ZonedTime where fromField = dataField
 
 
--- | Reads the columns of a row from left to right.
-newtype RowParser a = RowParser { unRowParser :: Int -> [Column] -> IO (a, Int, [Column]) }
+-- | Reads the columns of a row: from left to right ('field'), or by name
+-- ('fieldNamed').
+newtype RowParser a = RowParser { unRowParser :: [Column] -> PState -> IO (a, PState) }
+
+-- | The state of a 'RowParser': the position of the next column of 'field'
+-- (from 0), the columns from it, and whether 'fieldNamed' was used.
+data PState = PState !Int [Column] !Bool
 
 instance Functor RowParser where
-  fmap f (RowParser p) = RowParser $ \i cs -> do
-    (a, i', cs') <- p i cs
-    return (f a, i', cs')
+  fmap f (RowParser p) = RowParser $ \all' st -> do
+    (a, st') <- p all' st
+    return (f a, st')
 
 instance Applicative RowParser where
-  pure a = RowParser $ \i cs -> return (a, i, cs)
-  RowParser pf <*> RowParser pa = RowParser $ \i cs -> do
-    (f, i', cs') <- pf i cs
-    (a, i'', cs'') <- pa i' cs'
-    return (f a, i'', cs'')
+  pure a = RowParser $ \_ st -> return (a, st)
+  RowParser pf <*> RowParser pa = RowParser $ \all' st -> do
+    (f, st') <- pf all' st
+    (a, st'') <- pa all' st'
+    return (f a, st'')
 
 instance Monad RowParser where
-  RowParser p >>= k = RowParser $ \i cs -> do
-    (a, i', cs') <- p i cs
-    unRowParser (k a) i' cs'
+  RowParser p >>= k = RowParser $ \all' st -> do
+    (a, st') <- p all' st
+    unRowParser (k a) all' st'
 
 -- | The next column.
 field :: forall a. (FromField a, Typeable a) => RowParser a
-field = RowParser $ \i cs -> case cs of
-  [] -> throwIO $ ConversionError (i + 1) "" "" hType "the row has fewer columns than expected"
-  Column (MetaColumnData _ _ ti _ name) rb : rest ->
-    case fromField ti rb of
-      Right a -> return (a, i + 1, rest)
-      Left m -> throwIO $ ConversionError (i + 1) name (show ti) hType m
-  where
-    hType = show (typeRep (Proxy :: Proxy a))
+field = RowParser $ \_ (PState i cs named) -> case cs of
+  [] -> throwIO $ ConversionError (i + 1) "" "" (hTypeOf (Proxy :: Proxy a)) "the row has fewer columns than expected"
+  c : rest -> do
+    a <- convert (i + 1) c
+    return (a, PState (i + 1) rest named)
 
--- | Convert a row; every column has to be used.
+-- | The column of this name (case-insensitive; the first one when several
+-- columns have it, e.g. of a JOIN). It does not move the position of
+-- 'field': the two can be mixed. When a row is read with 'fieldNamed', its
+-- columns need not all be used (as with 'field' alone). Columns without a
+-- name (e.g. @SELECT COUNT(*)@) are only read with 'field'; @fieldNamed \"\"@
+-- matches none.
+--
+-- > instance FromRow Customer where
+-- >   fromRow = Customer <$> fieldNamed "id" <*> fieldNamed "name"
+fieldNamed :: forall a. (FromField a, Typeable a) => T.Text -> RowParser a
+fieldNamed name = RowParser $ \all' (PState i cs _) ->
+  case [ (k, c) | not (T.null key), (k, c) <- zip [1 ..] all', T.toCaseFold (columnName c) == key ] of
+    (k, c) : _ -> do
+      a <- convert k c
+      return (a, PState i cs True)
+    [] -> throwIO $ ConversionError 0 name "" (hTypeOf (Proxy :: Proxy a)) "no such column"
+  where
+    key = T.toCaseFold name
+
+convert :: forall a. (FromField a, Typeable a) => Int -> Column -> IO a
+convert k (Column (MetaColumnData _ _ ti _ name) rb) = case fromField ti rb of
+  Right a -> return a
+  Left m -> throwIO $ ConversionError k name (show ti) (hTypeOf (Proxy :: Proxy a)) m
+
+hTypeOf :: Typeable a => Proxy a -> String
+hTypeOf = show . typeRep
+
+columnName :: Column -> T.Text
+columnName (Column (MetaColumnData _ _ _ _ n) _) = n
+
+-- | Convert a row; every column has to be used, unless the row is read
+-- with 'fieldNamed'.
 runRowParser :: RowParser a -> [Column] -> IO a
 runRowParser (RowParser p) cs = do
-  (a, i, rest) <- p 0 cs
-  unless (null rest) $
+  (a, PState i rest named) <- p cs (PState 0 cs False)
+  unless (named || null rest) $
     throwIO $ ConversionError (i + 1) (columnName (head rest)) "" "" $
       "the row has " <> show (i + length rest) <> " columns, " <> show i <> " were expected"
   return a
-  where
-    columnName (Column (MetaColumnData _ _ _ _ n) _) = n
 
 
 -- | Types a row converts to. Records (single constructor) get an instance
 -- with @deriving (Generic, FromRow)@ (@DeriveAnyClass@); columns are matched
--- by position.
+-- by position. To match them by the names of the fields, use
+-- 'genericFromRowByName'.
 class FromRow a where
   fromRow :: RowParser a
   default fromRow :: (Generic a, GFromRow (Rep a)) => RowParser a
@@ -164,6 +200,42 @@ instance GFromRow a => GFromRow (M1 i c a) where
 
 instance (FromField a, Typeable a) => GFromRow (K1 i a) where
   gfromRow = K1 <$> field
+
+-- | 'fromRow' of a record that reads each field from the column of its name
+-- ('fieldNamed'), in any order:
+--
+-- > data Customer = Customer { id :: Int, name :: Text } deriving Generic
+-- > instance FromRow Customer where
+-- >   fromRow = genericFromRowByName
+genericFromRowByName :: (Generic a, GFromRowByName (Rep a)) => RowParser a
+genericFromRowByName = genericFromRowByNameWith id
+
+-- | 'genericFromRowByName' with the column name of a field name, e.g.
+-- @genericFromRowByNameWith (drop 8)@ for @customerId@, @customerName@ ...
+genericFromRowByNameWith :: (Generic a, GFromRowByName (Rep a)) => (String -> String) -> RowParser a
+genericFromRowByNameWith f = to <$> gfromRowByName f
+
+class GFromRowByName f where
+  gfromRowByName :: (String -> String) -> RowParser (f p)
+
+instance GFromRowByName U1 where
+  gfromRowByName _ = pure U1
+
+instance (GFromRowByName a, GFromRowByName b) => GFromRowByName (a :*: b) where
+  gfromRowByName f = (:*:) <$> gfromRowByName f <*> gfromRowByName f
+
+instance GFromRowByName a => GFromRowByName (D1 c a) where
+  gfromRowByName f = M1 <$> gfromRowByName f
+
+instance GFromRowByName a => GFromRowByName (C1 c a) where
+  gfromRowByName f = M1 <$> gfromRowByName f
+
+instance (Selector s, FromField a, Typeable a) => GFromRowByName (S1 s (K1 i a)) where
+  gfromRowByName f = r
+    where
+      r = M1 . K1 <$> fieldNamed (T.pack (f (selName (proxy r))))
+      proxy :: RowParser (S1 s (K1 i a) p) -> S1 s (K1 i a) p
+      proxy _ = undefined
 
 instance (FromField a, Typeable a) => FromRow (Only a) where
   fromRow = Only <$> field
