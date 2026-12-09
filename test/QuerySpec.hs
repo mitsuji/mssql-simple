@@ -278,6 +278,24 @@ spec = do
         n `shouldBe` 5
         outputValue out "@n" `shouldReturn` (5 :: Int)
 
+  describe "resultsOutputs" $ do
+    it "reads the outputs after the result sets of queryMultiple" $
+      withQueryServer (const [ cols [(int4, "a")], irow [1], tokDoneInProc 0x11 0xc1 1
+                             , tokReturnStatus 0, tokReturnValue 1 "@n" int4 (toRawBytes int4 (5 :: Int))
+                             , tokDoneProc 0 0xe0 0 ]) $ \_ conn -> do
+        (rows, n, before) <- queryMultiple conn "SELECT 1 AS a; SET @n = 5" [output "@n" (0 :: Int)] $ \rs -> do
+          before <- resultsOutputs rs >>= \o -> return (returnStatus o)
+          Just _ <- nextResultSet rs
+          r <- nextRow rs
+          Nothing <- nextRow rs
+          Nothing <- nextResultSet rs
+          out <- resultsOutputs rs
+          n <- outputValue out "@n"
+          return (fmap (map int) r, n, before)
+        rows `shouldBe` Just [1]
+        n `shouldBe` (5 :: Int)
+        before `shouldBe` Nothing
+
   describe "withTransactionLevel" $ do
     it "sets the level, commits and resets the level" $
       withQueryServer (const [tokDone 0 0 0]) $ \reqs conn -> do

@@ -32,6 +32,7 @@ module Database.MSSQLServer.Query (
                                   , nextResultSet
                                   , nextRow
                                   , rowsAffected
+                                  , resultsOutputs
                                   -- ** Parameters
                                   , Param
                                   , (=:)
