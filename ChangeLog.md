@@ -1,5 +1,14 @@
 # Changelog for mssql-simple
 
+## 0.7.3.0
+
+- `varchar`, `char` and `text` columns read as `Text`, lazy `Text` and
+  `String` (and `Maybe` of them), decoded in the code page of the collation
+  of the column (ms-tds >= 0.5.1). Before, only `nvarchar`, `nchar` and
+  `ntext` could be read as text.
+- Allows tls 2.2 - 2.6.
+- Tested with GHC 9.14.
+
 ## 0.7.2.0
 
 Revision on Hackage: allow tls 2.2 - 2.6.

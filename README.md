@@ -89,6 +89,9 @@ rename conn i name =
   `datetime2`, `Maybe a` is a nullable `a` ...).
 * Rows convert to tuples, `Only a`, or records with `deriving (Generic, FromRow)`
   (columns are matched by position).
+* `nvarchar` and also `varchar` / `char` / `text` columns read as `Text` or
+  `String`; the non-Unicode ones are decoded in the code page of their
+  collation.
 * `query_` / `execute_` take no parameters; `fold` processes rows as they
   arrive; `queryMultiple` reads several result sets of different types.
 * Errors are thrown as `SqlError` (number, severity, message ... of every
