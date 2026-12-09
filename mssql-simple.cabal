@@ -22,6 +22,7 @@ tested-with:         GHC == 9.2.8
                    , GHC == 9.8.4
                    , GHC == 9.10.3
                    , GHC == 9.12.2
+                   , GHC == 9.14.2
 
 source-repository head
   type:     git
@@ -49,7 +50,7 @@ library
                     Database.MSSQLServer.Query.Simple
   other-modules:    Database.MSSQLServer.Internal.Socket
   build-depends:    base             >= 4.16 && < 5
-                  , ms-tds >= 0.5 && < 0.6
+                  , ms-tds >= 0.5.1 && < 0.6
                   , binary           >= 0.8.8 && < 0.9
                   , bytestring       >= 0.11 && < 0.13
                   , hostname         >= 1.0  && < 1.1
@@ -59,7 +60,7 @@ library
                   , template-haskell >= 2.18 && < 2.25
                   , text             >= 1.2.5 && < 2.2
                   , time             >= 1.11 && < 1.15
-                  , tls              >= 1.5  && < 2.2
+                  , tls              >= 1.5  && < 2.7
                   , transformers     >= 0.5  && < 0.7
                   , uuid-types       >= 1.0.5 && < 1.1
 

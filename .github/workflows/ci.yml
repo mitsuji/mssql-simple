@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ghc: ${{ fromJSON(github.event_name == 'push' && '["9.2.8", "9.12.2"]' || '["9.2.8", "9.4.8", "9.6.7", "9.8.4", "9.10.3", "9.12.2"]') }}
+        ghc: ${{ fromJSON(github.event_name == 'push' && '["9.2.8", "9.14.2"]' || '["9.2.8", "9.4.8", "9.6.7", "9.8.4", "9.10.3", "9.12.2", "9.14.2"]') }}
     steps:
       - uses: actions/checkout@v4
 
