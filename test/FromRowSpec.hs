@@ -173,6 +173,26 @@ spec = do
     it "throws ConversionError with the position of the column" $ do
       e <- conversionError (runRowParser (fieldNamed "name") cols :: IO Int)
       (convColumn e, convColumnName e, convHaskellType e) `shouldBe` (2, "Name", "Int")
+    it "does not match columns without a name" $ do
+      let cs = [paramColumn "" (1 :: Int), paramColumn "id" (2 :: Int)]
+      e <- conversionError (runRowParser (fieldNamed "") cs :: IO Int)
+      (convColumn e, convColumnName e, convMessage e) `shouldBe` (0, "", "no such column")
+      runRowParser ((,) <$> field <*> fieldNamed "id") cs `shouldReturn` (1 :: Int, 2 :: Int)
+    it "folds the case of non-ASCII names" $ do
+      let cs = [paramColumn "名前" ("a" :: T.Text), paramColumn "Ärger" (1 :: Int), paramColumn "Straße" (2 :: Int)]
+      runRowParser ((,,) <$> fieldNamed "名前" <*> fieldNamed "äRGER" <*> fieldNamed "STRASSE") cs
+        `shouldReturn` ("a" :: T.Text, 1 :: Int, 2 :: Int)
+    it "throws ConversionError for a field without its column" $ do
+      e <- conversionError (runRowParser fromRow [paramColumn "id" (1 :: Int)] :: IO Named)
+      (convColumn e, convColumnName e, convHaskellType e, convMessage e) `shouldBe` (0, "name", "Text", "no such column")
+    it "throws ConversionError when field runs out after fieldNamed" $ do
+      let cs = [paramColumn "a" (1 :: Int), paramColumn "b" (2 :: Int)]
+          two = (field :: RowParser Int) *> (field :: RowParser Int)
+      e <- conversionError (runRowParser ((,) <$> fieldNamed "b" <*> (two *> field)) cs :: IO (Int, Int))
+      (convColumn e, convHaskellType e, convMessage e) `shouldBe` (3, "Int", "the row has fewer columns than expected")
+    it "does not consume the column for field" $ do
+      r <- runRowParser ((,,) <$> fieldNamed "id" <*> field <*> fieldNamed "id") cols
+      r `shouldBe` (1 :: Int, 1 :: Int, 1 :: Int)
 
   describe "ConversionError" $ do
     it "NULL into a non-Maybe type" $ do

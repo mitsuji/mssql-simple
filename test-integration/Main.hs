@@ -127,6 +127,13 @@ spec open info = do
       rs `shouldBe` [NamedCustomer "a" 1, NamedCustomer "b" 2]
       rs' <- query_ conn "SELECT 1 AS id, 9 AS extra"
       rs' `shouldBe` [Mixed 9 1]
+    it "reads unnamed and non-ASCII columns, and a missing name throws" $ withConnIO open $ \conn -> do
+      rs <- query_ conn "SELECT COUNT(*), 7 AS [\x6570\x91CF] FROM (VALUES (1), (2)) AS t(x)"
+      rs `shouldBe` [Unnamed 2 7]
+      r <- try (query_ conn "SELECT 1 AS id, N'a' AS nm" :: IO [NamedCustomer])
+      case r of
+        Left e -> (convColumn e, convColumnName e, convMessage e) `shouldBe` (0, "Name", "no such column")
+        Right v -> expectationFailure ("expected ConversionError, got " ++ show v)
     it "reads varchar, char and text as Text, in the code page of the collation" $ withConnIO open $ \conn -> do
       rs <- sql conn (T.concat
               [ "SELECT CAST(N'\x65E5\x672C\x8A9E' COLLATE Japanese_CI_AS AS varchar(20))"
@@ -446,6 +453,11 @@ data NamedCustomer = NamedCustomer { ncName :: T.Text, ncId :: Int }
   deriving (Show, Eq, Generic)
 instance FromRow NamedCustomer where
   fromRow = genericFromRowByNameWith (drop 2)
+
+-- | An unnamed column by position, a non-ASCII name by name.
+data Unnamed = Unnamed Int Int deriving (Show, Eq)
+instance FromRow Unnamed where
+  fromRow = Unnamed <$> field <*> fieldNamed "\x6570\x91CF"
 
 -- | A column by name, then the first column by position.
 data Mixed = Mixed Int Int deriving (Show, Eq)

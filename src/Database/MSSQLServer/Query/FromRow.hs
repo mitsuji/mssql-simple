@@ -139,13 +139,15 @@ field = RowParser $ \_ (PState i cs named) -> case cs of
 -- | The column of this name (case-insensitive; the first one when several
 -- columns have it, e.g. of a JOIN). It does not move the position of
 -- 'field': the two can be mixed. When a row is read with 'fieldNamed', its
--- columns need not all be used (as with 'field' alone).
+-- columns need not all be used (as with 'field' alone). Columns without a
+-- name (e.g. @SELECT COUNT(*)@) are only read with 'field'; @fieldNamed \"\"@
+-- matches none.
 --
 -- > instance FromRow Customer where
 -- >   fromRow = Customer <$> fieldNamed "id" <*> fieldNamed "name"
 fieldNamed :: forall a. (FromField a, Typeable a) => T.Text -> RowParser a
 fieldNamed name = RowParser $ \all' (PState i cs _) ->
-  case [ (k, c) | (k, c) <- zip [1 ..] all', T.toCaseFold (columnName c) == key ] of
+  case [ (k, c) | not (T.null key), (k, c) <- zip [1 ..] all', T.toCaseFold (columnName c) == key ] of
     (k, c) : _ -> do
       a <- convert k c
       return (a, PState i cs True)
