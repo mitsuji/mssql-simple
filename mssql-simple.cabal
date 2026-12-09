@@ -90,7 +90,7 @@ test-suite mssql-simple-test
                   , tls
                   , data-default-class
                   , hspec       >= 2.7  && < 2.12
-                  , QuickCheck  >= 2.14 && < 2.16
+                  , QuickCheck  >= 2.14 && < 2.18
   -- -T: the memory statistics for a test
   ghc-options:      -threaded -rtsopts "-with-rtsopts=-N -T"
 
