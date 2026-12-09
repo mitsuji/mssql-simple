@@ -88,7 +88,8 @@ rename conn i name =
   `nvarchar(4000)` or `nvarchar(max)`, `Day` is `date`, `UTCTime` is
   `datetime2`, `Maybe a` is a nullable `a` ...).
 * Rows convert to tuples, `Only a`, or records with `deriving (Generic, FromRow)`
-  (columns are matched by position).
+  (columns are matched by position), or by name with `fieldNamed` /
+  `fromRow = genericFromRowByName`.
 * `nvarchar` and also `varchar` / `char` / `text` columns read as `Text` or
   `String`; the non-Unicode ones are decoded in the code page of their
   collation.

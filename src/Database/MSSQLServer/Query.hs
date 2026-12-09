@@ -58,6 +58,10 @@ module Database.MSSQLServer.Query (
                                   , FromField (..)
                                   , RowParser
                                   , field
+                                  , fieldNamed
+                                  , genericFromRowByName
+                                  , genericFromRowByNameWith
+                                  , GFromRowByName
                                   , dataField
                                   -- ** Errors
                                   , SqlError (..)
@@ -363,6 +367,12 @@ withTransaction conn act = mask $ \restore -> do
 -- (@\\\@id bigint, \\\@name nvarchar(4000)@) come from the types of the values
 -- ('ToParam'). Columns are matched to fields by position. Errors are thrown
 -- as 'SqlError', values that do not convert as 'ConversionError'.
+--
+-- To match columns by name instead, use 'fieldNamed', or
+-- 'genericFromRowByName' for a record (the names of its fields):
+--
+-- > instance FromRow Customer where
+-- >   fromRow = genericFromRowByNameWith (\f -> if f == "email" then f else drop 8 f)
 
 
 -- $streaming

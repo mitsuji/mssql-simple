@@ -122,6 +122,11 @@ spec open info = do
       rs <- sql conn "SELECT N'\x20BB7\x91CE\x5BB6'" :: IO [Only T.Text]
       map fromOnly rs `shouldBe` ["\x20BB7\x91CE\x5BB6"]
 
+    it "reads columns by name (fieldNamed, genericFromRowByName)" $ withConnIO open $ \conn -> do
+      rs <- query_ conn "SELECT 1 AS id, N'a' AS name, 2 AS extra UNION ALL SELECT 2, N'b', 3 ORDER BY id"
+      rs `shouldBe` [NamedCustomer "a" 1, NamedCustomer "b" 2]
+      rs' <- query_ conn "SELECT 1 AS id, 9 AS extra"
+      rs' `shouldBe` [Mixed 9 1]
     it "reads varchar, char and text as Text, in the code page of the collation" $ withConnIO open $ \conn -> do
       rs <- sql conn (T.concat
               [ "SELECT CAST(N'\x65E5\x672C\x8A9E' COLLATE Japanese_CI_AS AS varchar(20))"
@@ -436,6 +441,17 @@ data Customer = Customer { cId :: Int, cName :: T.Text, cEmail :: Maybe T.Text, 
   deriving (Show, Eq, Generic, FromRow)
 
 -- a row of the table type dbo.mss_test_items, and of the result
+-- | Read by the names of its fields (columns in another order, and more).
+data NamedCustomer = NamedCustomer { ncName :: T.Text, ncId :: Int }
+  deriving (Show, Eq, Generic)
+instance FromRow NamedCustomer where
+  fromRow = genericFromRowByNameWith (drop 2)
+
+-- | A column by name, then the first column by position.
+data Mixed = Mixed Int Int deriving (Show, Eq)
+instance FromRow Mixed where
+  fromRow = Mixed <$> fieldNamed "extra" <*> field
+
 data Item = Item { itemId :: Int32, itemName :: T.Text, itemAmount :: Maybe (Fixed E2) }
   deriving (Show, Eq, Generic, ToRow, FromRow)
 
