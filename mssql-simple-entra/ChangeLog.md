@@ -2,7 +2,8 @@
 
 ## 0.1.0.0
 
-Revision on Hackage: allow http-client-tls 0.4.
+Revision 1 on Hackage: allow http-client-tls 0.4.
+Revision 2 on Hackage: allow aeson 2.3.
 
 - First release: managed identity (App Service / Container Apps / Functions
   and IMDS), workload identity, client secret and Azure CLI token sources,
