@@ -117,3 +117,67 @@ jobs:
 
       - name: Integration tests
         run: cabal test mssql-simple-integration --test-show-details=direct
+
+  # The examples of the documentation site (site/examples), built against the
+  # releases on Hackage and run against SQL Server: the code on the site works.
+  examples:
+    name: Site examples
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: 'Ci_Passw0rd!'
+        ports:
+          - 1433:1433
+    env:
+      MSSQL_HOST: localhost
+      MSSQL_PORT: '1433'
+      MSSQL_USER: sa
+      MSSQL_PASSWORD: 'Ci_Passw0rd!'
+    defaults:
+      run:
+        working-directory: site/examples
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: '9.6.7'
+          cabal-version: latest
+
+      - name: Configure
+        run: |
+          cabal update
+          cabal build all --dry-run
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: examples-${{ runner.os }}-9.6.7-${{ hashFiles('site/examples/dist-newstyle/cache/plan.json') }}
+          restore-keys: examples-${{ runner.os }}-9.6.7-
+
+      - name: Build
+        run: cabal build all
+
+      - name: Check the snippets
+        run: ../scripts/snippets.sh
+
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/localhost/1433) 2>/dev/null; then sleep 10; exit 0; fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Run the examples
+        run: |
+          cabal run simple-example
+          cabal run hdbc-example
+          cabal run hrr-example
+          cabal run persistent-example
+          cabal run advanced-example
+          cabal run tds-example

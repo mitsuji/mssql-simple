@@ -1,0 +1,81 @@
+cabal-version:       2.4
+name:                mssql-examples
+version:             0
+synopsis:            The examples of the documentation site (not published)
+license:             BSD-3-Clause
+build-type:          Simple
+
+-- Every example runs against a SQL Server (MSSQL_HOST, ...; see
+-- common/Example.hs) and checks its results, so the code on the site is
+-- built and run by CI.
+
+common example
+  default-language: Haskell2010
+  ghc-options:      -Wall -Wno-name-shadowing
+  hs-source-dirs:   common
+  other-modules:    Example
+  build-depends:    base >= 4.16 && < 5
+                  , text
+                  , mssql-simple >= 0.7.5 && < 0.8
+
+executable simple-example
+  import:           example
+  hs-source-dirs:   simple
+  main-is:          Main.hs
+  build-depends:    time
+
+executable hdbc-example
+  import:           example
+  hs-source-dirs:   hdbc
+  main-is:          Main.hs
+  build-depends:    HDBC >= 2.4 && < 2.5
+                  , HDBC-mssql >= 0.2 && < 0.3
+
+executable hrr-example
+  import:           example
+  hs-source-dirs:   hrr
+  main-is:          Main.hs
+  other-modules:    Customers
+  build-depends:    time
+                  , HDBC >= 2.4 && < 2.5
+                  , HDBC-mssql >= 0.2 && < 0.3
+                  , relational-query >= 0.12 && < 0.13
+                  , relational-query-HDBC >= 0.7.2 && < 0.8
+                  , relational-schemas >= 0.1.8 && < 0.2
+
+executable persistent-example
+  import:           example
+  hs-source-dirs:   persistent
+  main-is:          Main.hs
+  build-depends:    persistent >= 2.14 && < 2.19
+                  , persistent-mssql >= 0.1 && < 0.2
+                  , monad-logger >= 0.3 && < 0.4
+
+-- Built by CI but not run (it needs Azure SQL and a credential).
+executable entra-example
+  import:           example
+  hs-source-dirs:   entra
+  main-is:          Main.hs
+  build-depends:    mssql-simple-entra >= 0.1 && < 0.2
+                  , HDBC >= 2.4 && < 2.5
+                  , HDBC-mssql >= 0.2 && < 0.3
+                  , persistent >= 2.14 && < 2.19
+                  , persistent-mssql >= 0.1 && < 0.2
+                  , monad-logger >= 0.3 && < 0.4
+
+executable advanced-example
+  import:           example
+  hs-source-dirs:   advanced
+  main-is:          Main.hs
+  ghc-options:      -threaded
+  build-depends:    ms-tds >= 0.5 && < 0.6
+                  , resource-pool >= 0.4 && < 0.6
+                  , async >= 2.2 && < 2.3
+
+executable tds-example
+  import:           example
+  hs-source-dirs:   tds
+  main-is:          Main.hs
+  build-depends:    ms-tds >= 0.5 && < 0.6
+                  , binary
+                  , bytestring

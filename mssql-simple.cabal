@@ -4,7 +4,7 @@ version:             0.7.5.0
 synopsis:            SQL Server client library implemented in Haskell
 description:         Please see the README on GitHub at <https://github.com/mitsuji/mssql-simple#readme>
 category:            Database
-homepage:            https://github.com/mitsuji/mssql-simple#readme
+homepage:            https://mitsuji.github.io/mssql-simple/
 bug-reports:         https://github.com/mitsuji/mssql-simple/issues
 author:              Takamasa Mitsuji
 maintainer:          tkms@mitsuji.org

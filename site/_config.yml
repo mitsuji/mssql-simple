@@ -1,0 +1,49 @@
+title: Haskell for SQL Server
+description: >-
+  Pure Haskell libraries for Microsoft SQL Server and Azure SQL:
+  ms-tds, mssql-simple, mssql-simple-entra, HDBC-mssql and persistent-mssql.
+theme: just-the-docs
+url: https://mitsuji.github.io
+baseurl: /mssql-simple
+
+color_scheme: light
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+
+aux_links:
+  "GitHub": https://github.com/mitsuji/mssql-simple
+aux_links_new_tab: false
+
+footer_content: >-
+  BSD-3-Clause. The examples on this site are built and run against SQL Server
+  by CI (<a href="https://github.com/mitsuji/mssql-simple/tree/master/site/examples">site/examples</a>).
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - scripts/
+  - examples/
+  - vendor/
+  - README.md
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+
+callouts:
+  note:
+    title: Note
+    color: blue
+  important:
+    title: Important
+    color: purple
+  note_ja:
+    title: 注意
+    color: blue
+  important_ja:
+    title: 重要
+    color: purple
