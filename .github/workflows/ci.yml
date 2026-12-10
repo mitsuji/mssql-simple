@@ -179,3 +179,5 @@ jobs:
           cabal run hdbc-example
           cabal run hrr-example
           cabal run persistent-example
+          cabal run advanced-example
+          cabal run tds-example

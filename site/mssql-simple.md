@@ -182,6 +182,7 @@ still be used.
 
 - Several result sets of a statement: `queryMultiple`, `nextResult`
 - Output parameters of a statement: `executeWithOutputs`
+- Pools, timeouts, messages, retries, certificates: [Advanced topics](advanced)
 - Messages of `PRINT`: `setMessageHandler`
 
 See the [README](https://github.com/mitsuji/mssql-simple#queries) and the

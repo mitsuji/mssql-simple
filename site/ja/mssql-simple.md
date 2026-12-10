@@ -173,6 +173,7 @@ Web アプリでは、たいてい [resource-pool](https://hackage.haskell.org/p
 
 - 文の複数の結果セット：`queryMultiple`、`nextResult`
 - 文の出力パラメータ：`executeWithOutputs`
+- プール、タイムアウト、メッセージ、再試行、証明書：[応用的なトピック](advanced)
 - `PRINT` のメッセージ：`setMessageHandler`
 
 [README](https://github.com/mitsuji/mssql-simple#queries) と

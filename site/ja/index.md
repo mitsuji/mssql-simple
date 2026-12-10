@@ -27,7 +27,7 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
 | [HDBC-mssql](hdbc-mssql) | [HDBC](https://hackage.haskell.org/package/HDBC) のドライバ | HDBC や、型付きのクエリを書く [HRR (relational-record)](https://hackage.haskell.org/package/relational-query-HDBC) を使うとき |
 | [persistent-mssql](persistent-mssql) | [persistent](https://hackage.haskell.org/package/persistent) のバックエンド | persistent（Yesod、Servant など）のエンティティやマイグレーションを使うとき |
 | [mssql-simple-entra](entra) | Microsoft Entra ID のトークン取得：マネージド ID、ワークロード ID、サービスプリンシパル、Azure CLI | パスワードなしで Azure SQL に接続するとき |
-| [ms-tds](https://hackage.haskell.org/package/ms-tds) | TDS プロトコル：メッセージ、型、TLS の通信路 | 独自のクライアントを作るとき（ほかのライブラリが使っています） |
+| [ms-tds](ms-tds) | TDS プロトコル：メッセージ、型、TLS の通信路 | 独自のクライアントを作るとき（ほかのライブラリが使っています） |
 
 ```
                      your application
@@ -73,4 +73,4 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
 - [haskell-mssql-wp-like](https://github.com/mitsuji/haskell-mssql-wp-like)：
   WordPress 風の小さなブログ（Scotty + Vue）。データベースへのアクセスを
   mssql-simple、HDBC-mssql、HRR、persistent-mssql の 4 通りで実装していて、
-  どれを選んでも同じ API テストが通ります。
+  どれを選んでも同じ API テストが通ります。[紹介ページ](wp-like)もあります。

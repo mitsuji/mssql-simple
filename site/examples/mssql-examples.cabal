@@ -62,3 +62,20 @@ executable entra-example
                   , persistent >= 2.14 && < 2.19
                   , persistent-mssql >= 0.1 && < 0.2
                   , monad-logger >= 0.3 && < 0.4
+
+executable advanced-example
+  import:           example
+  hs-source-dirs:   advanced
+  main-is:          Main.hs
+  ghc-options:      -threaded
+  build-depends:    ms-tds >= 0.5 && < 0.6
+                  , resource-pool >= 0.4 && < 0.6
+                  , async >= 2.2 && < 2.3
+
+executable tds-example
+  import:           example
+  hs-source-dirs:   tds
+  main-is:          Main.hs
+  build-depends:    ms-tds >= 0.5 && < 0.6
+                  , binary
+                  , bytestring
