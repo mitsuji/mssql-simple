@@ -1,61 +1,59 @@
-# mssql-simple: SQL Server client library implemented in Haskell
+# mssql-simple: Haskell で書かれた SQL Server クライアントライブラリ
 
-このライブラリは Microsoft SQL Server のクライアント機能の
-Haskellによる実装です。
+Microsoft SQL Server と Azure SQL のためのクライアントライブラリです。Haskell だけで書かれていて、
+ODBC ドライバや C ライブラリは要りません。
 
+**ドキュメント：[Haskell で SQL Server](https://mitsuji.github.io/mssql-simple/ja/)**
+（[English](https://mitsuji.github.io/mssql-simple/)）
 
-## 使用例
+mssql-simple、HDBC-mssql（HRR を含む）、persistent-mssql のガイド、同じ操作を各ライブラリで並べた比較、
+Microsoft Entra ID（パスワードなしでの Azure SQL への接続）、応用的なトピック、サンプルアプリを載せています。
+サイトのコードは CI が SQL Server に対してビルド・実行しています（[site/examples](site/examples)）。
 
-https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
+## 例
 
+```haskell
+{-# LANGUAGE OverloadedStrings #-}
+import Control.Exception (bracket)
+import Database.MSSQLServer.Connection
+import Database.MSSQLServer.Query
 
-## 関連プロジェクト
-
-* [mssql-simple-example](https://github.com/mitsuji/mssql-simple-example)
-  : Usage example of mssql-simple  
-  https://github.com/mitsuji/mssql-simple-example
-  
-* [ms-tds](https://github.com/mitsuji/ms-tds)
-  : TDS Protocol implemented in Haskell  
-  https://github.com/mitsuji/ms-tds
-  
+main :: IO ()
+main = do
+  let settings = defaultConnectSettings { csHost = "localhost"
+                                        , csDatabase = "master"
+                                        , csAuthentication = SqlPassword "sa" "password"
+                                        -- 自己署名証明書の開発用サーバーのとき
+                                        , csTrustServerCertificate = True
+                                        }
+  bracket (connectWith settings) close $ \conn -> do
+    [Only n] <- query conn "SELECT @a + @b" ["@a" =: (2 :: Int), "@b" =: (3 :: Int)] :: IO [Only Int]
+    print n
+```
 
 ## 特徴
 
-* ODBC 非依存
+* ODBC 非依存。Haskell だけで実装
+* セッション全体の TLS 暗号化（TLS 1.2、TDS 8.0 の strict 暗号化）と証明書の検証
+* TDS 7.4（SQL Server 2008 以降、Azure SQL Database、Azure SQL Managed Instance）
+* Microsoft Entra ID のアクセストークン（[mssql-simple-entra](mssql-simple-entra)：マネージド ID、ワークロード ID、サービスプリンシパル、Azure CLI）
+* 名前付きパラメータ、行からタプルやレコードへの変換（列の位置または名前で対応）
+* ストアドプロシージャ（出力パラメータ、戻り値）、表値パラメータ、複数の結果セット
+* トランザクション、大きな結果のストリーミング、タイムアウトや非同期例外によるキャンセル（接続はそのまま使えます）
+* varchar を照合順序のコードページでデコード
+* SQL Server 2017、2019、2022 と Azure SQL Database でテスト。GHC 9.2〜9.12
 
-* Haskell だけで実装 (他の言語・環境のライブラリ 非依存)
+## 関連プロジェクト
 
-* ログイン時の暗号化に対応
-
-* 複数のレコードセットの同時取得に対応
-
-* ストアドプロシージャのRPCに対応
-
-* トランザクション処理に対応
-
-* 7.1 Revision 1 対応 (SQL Server 2000 SP1 以降)
-
-* SQL Server 2008 R2, SQL Server 2014 でテスト
-
-
+* [ms-tds](https://github.com/mitsuji/ms-tds)：Haskell による TDS プロトコルの実装
+* [HDBC-mssql](https://github.com/mitsuji/HDBC-mssql)：HDBC のドライバ
+* [persistent-mssql](https://github.com/mitsuji/persistent-mssql)：persistent のバックエンド
+* [mssql-simple-example](https://github.com/mitsuji/mssql-simple-example)：使用例
+* [haskell-mssql-wp-like](https://github.com/mitsuji/haskell-mssql-wp-like)：サンプルの Web アプリケーション
 
 ## Todo
 
-* Write tests
-  * Write general tests
-  
-
-* ETC
-  * Encrypt entire connection support
-  * Mars support
-  * SSPI support
-  * FedAuth support
-  * TDS protocol versions other than 7.1
-
-  * Bulk Load  
-    https://docs.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/88176081-df75-4b24-bcfb-4c16ff03cbfa
-
-  * Distributed Transaction  
-    https://docs.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/b4b78564-5440-4fc0-b5ef-c9e1925aaefe
-
+* MARS
+* SSPI（Windows / Kerberos）認証
+* Bulk Load
+* 分散トランザクション

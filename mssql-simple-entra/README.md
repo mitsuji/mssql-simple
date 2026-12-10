@@ -1,5 +1,10 @@
 # mssql-simple-entra
 
+**Guide: [Microsoft Entra ID](https://mitsuji.github.io/mssql-simple/entra.html)**
+([日本語](https://mitsuji.github.io/mssql-simple/ja/entra.html)): choosing a
+credential, setting up Azure SQL, managed identity, workload identity, the
+Azure CLI, GitHub Actions, troubleshooting.
+
 Microsoft Entra ID (Azure AD) access tokens for
 [mssql-simple](https://hackage.haskell.org/package/mssql-simple): connect to
 Azure SQL Database / Managed Instance with a managed identity, workload

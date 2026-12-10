@@ -3,14 +3,24 @@
 This is a Haskell implementation of client library for Microsoft SQL Server.
 
 
-## Usage Example
+## Documentation
 
-* Query API (`query` / `execute`, since 0.7.1):
-  https://github.com/mitsuji/mssql-simple-example/blob/master/query/Main.hs
-* Original API (`sql` / `rpc`):
-  https://github.com/mitsuji/mssql-simple-example/blob/master/app/Main.hs
-* Azure SQL Database with a managed identity and a connection pool:
-  https://github.com/mitsuji/mssql-simple-example/blob/master/azure/Main.hs
+**[Haskell for SQL Server](https://mitsuji.github.io/mssql-simple/)**
+([日本語](https://mitsuji.github.io/mssql-simple/ja/)): guides of
+mssql-simple, HDBC-mssql (with HRR) and persistent-mssql, the same
+operations with each side by side, Microsoft Entra ID (Azure SQL without a
+password), advanced topics and a sample application. The code of the site is
+built and run against SQL Server by CI ([site/examples](site/examples)).
+
+More examples:
+
+* [mssql-simple-example](https://github.com/mitsuji/mssql-simple-example):
+  the query API (`query/Main.hs`), the original `sql` / `rpc` API
+  (`app/Main.hs`), Azure SQL with a managed identity and a connection pool
+  (`azure/Main.hs`)
+* [haskell-mssql-wp-like](https://github.com/mitsuji/haskell-mssql-wp-like):
+  a web application whose database access is written with mssql-simple,
+  HDBC-mssql, HRR and persistent-mssql
 
 
 ## Connecting

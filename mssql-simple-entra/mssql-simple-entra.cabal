@@ -9,7 +9,7 @@ author:              Takamasa Mitsuji
 maintainer:          tkms@mitsuji.org
 license:             BSD-3-Clause
 license-file:        LICENSE
-homepage:            https://github.com/mitsuji/mssql-simple#readme
+homepage:            https://mitsuji.github.io/mssql-simple/entra.html
 extra-doc-files:     README.md
                      ChangeLog.md
 build-type:          Simple
