@@ -131,6 +131,35 @@ Web アプリでは、たいてい [resource-pool](https://hackage.haskell.org/p
 （`ReadCommitted`、`RepeatableRead`、`Snapshot` など）を指定して実行します。
 トランザクションの外では、文ごとに確定します。
 
+## ストアドプロシージャ {#stored-procedures}
+
+例で使うプロシージャは、サンプルプログラムが実行する
+[procedures.sql](https://github.com/mitsuji/mssql-simple/blob/master/site/examples/simple/procedures.sql)
+で作っています。
+
+{% include snippets/simple/procedures-sql.md %}
+
+### 出力パラメータと戻り値 {#output-parameters-and-the-return-status}
+
+{% include snippets/simple/proc-output.md %}
+
+既定値のあるパラメータ（ここでは `@email`）は省略できます。`outputValue` は、その名前の出力パラメータがないときや、
+値がその型に変換できないときに `ConversionError` を投げます。
+
+### 結果セット {#result-sets}
+
+{% include snippets/simple/proc-results.md %}
+
+関数が読まなかった結果セットは読み飛ばされます（`callProc_` は一つも読みません）。出力パラメータは
+`callProc` の結果の 2 番目の要素です。
+
+### 表値パラメータ {#table-valued-parameters}
+
+{% include snippets/simple/proc-tvp.md %}
+
+`tvp` は文のパラメータにも使えます（`query conn "SELECT ... JOIN @ids ..." ["@ids" =: tvp "dbo.id_list" rows]`）。
+行は `deriving (Generic, ToRow)` したレコードでもよく、そのフィールドが順にテーブル型の列になります。
+
 ## エラー {#errors}
 
 {% include snippets/simple/errors.md %}
@@ -142,9 +171,8 @@ Web アプリでは、たいてい [resource-pool](https://hackage.haskell.org/p
 
 ## その他 {#more}
 
-- 出力パラメータと戻り値のあるストアドプロシージャ：`callProc`、`callProc_`、`outputValue`
-- 表値パラメータ：`tvp`
-- 複数の結果セット：`queryMultiple`、`nextResult`
+- 文の複数の結果セット：`queryMultiple`、`nextResult`
+- 文の出力パラメータ：`executeWithOutputs`
 - `PRINT` のメッセージ：`setMessageHandler`
 
 [README](https://github.com/mitsuji/mssql-simple#queries) と

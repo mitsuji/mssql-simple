@@ -6,7 +6,9 @@
 module Main (main) where
 
 import Control.Exception (bracket, try)
-import Data.Int (Int64)
+import Data.Int (Int32, Int64)
+import qualified Data.Text as T
+import qualified Data.Text.IO as T
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import GHC.Generics (Generic)
@@ -138,6 +140,45 @@ addTwo conn = withTransaction conn $ do
   return (a, b)
 -- end
 
+-- snippet:proc-output
+-- callProc_ calls a procedure by name. output marks an output parameter
+-- (with its type and initial value); outputValue reads it, returnStatus
+-- the value of RETURN.
+addCustomerProc :: Connection -> Text -> Maybe Text -> IO (Either Int Int32)
+addCustomerProc conn name email = do
+  out <- callProc_ conn "dbo.add_customer"
+    ["@name" =: name, "@email" =: email, output "@id" (0 :: Int32)]
+  case returnStatus out of
+    Just 0 -> Right <$> outputValue out "@id"
+    st     -> return (Left (maybe (-1) id st))
+-- end
+
+-- snippet:proc-results
+-- callProc passes the result sets to a function; nextResult reads the next
+-- one, as rows of its type.
+customersOfDomain :: Connection -> Text -> IO ([Customer], Int)
+customersOfDomain conn domain = do
+  ((cs, [Only n]), _) <- callProc conn "dbo.customers_of_domain" ["@domain" =: domain] $
+    \results -> (,) <$> nextResult results <*> nextResult results
+  return (cs, n)
+-- end
+
+-- snippet:proc-tvp
+-- A table-valued parameter: tvp with the name of the table type and the
+-- rows (tuples, Only, or records deriving ToRow).
+customersByIds :: Connection -> [Int32] -> IO [Customer]
+customersByIds conn ids = do
+  (cs, _) <- callProc conn "dbo.customers_by_ids" ["@ids" =: tvp "dbo.id_list" (map Only ids)] nextResult
+  return cs
+-- end
+
+-- | Create the procedures of procedures.sql (its batches are separated by GO).
+createProcedures :: Connection -> IO ()
+createProcedures conn = do
+  sql <- T.readFile "simple/procedures.sql"
+  let batches = filter (not . T.null . T.strip) (T.splitOn "\nGO\n" (sql <> "\n"))
+  mapM_ (execute_ conn) batches
+
 main :: IO ()
 main = do
   s <- fromEnvironment settings
@@ -181,4 +222,13 @@ main = do
     check "fold" 2 m
     e <- addNameless conn
     check "error" (Left 515) (either (Left . sqlErrorNumber) Right e)
+
+    createProcedures conn
+    frank <- addCustomerProc conn "Frank" (Just "frank@example.org")
+    dup <- addCustomerProc conn "Frank" Nothing
+    check "procedure" (Right 7, Left 1) (frank, dup)
+    (cs'', k) <- customersOfDomain conn "example.com"
+    check "result sets" (["Bob", "Dave"], 2) (map customerName cs'', k)
+    byIds <- customersByIds conn [2, 7, 99]
+    check "tvp" ["Bob", "Frank"] (map customerName byIds)
   putStrLn "simple-example: OK"

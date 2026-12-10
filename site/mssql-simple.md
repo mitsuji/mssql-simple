@@ -135,6 +135,39 @@ the value of an `IDENTITY` column, use `OUTPUT INSERTED.id` with `query`:
 isolation level (`ReadCommitted`, `RepeatableRead`, `Snapshot` ...).
 Without a transaction, every statement is committed on its own.
 
+## Stored procedures
+
+These procedures are made by
+[procedures.sql](https://github.com/mitsuji/mssql-simple/blob/master/site/examples/simple/procedures.sql),
+which the example program runs:
+
+{% include snippets/simple/procedures-sql.md %}
+
+### Output parameters and the return status
+
+{% include snippets/simple/proc-output.md %}
+
+A parameter with a default (`@email` here) can be left out. `outputValue`
+throws `ConversionError` when there is no such output parameter or its value
+does not convert to the type.
+
+### Result sets
+
+{% include snippets/simple/proc-results.md %}
+
+The result sets that the function does not read are skipped (`callProc_`
+reads none). The output parameters are the second element of the result of
+`callProc`.
+
+### Table-valued parameters
+
+{% include snippets/simple/proc-tvp.md %}
+
+`tvp` can also be a parameter of a statement (`query conn "SELECT ... JOIN
+@ids ..." ["@ids" =: tvp "dbo.id_list" rows]`). The rows can be records with
+`deriving (Generic, ToRow)`; their fields are the columns of the type, in
+order.
+
 ## Errors
 
 {% include snippets/simple/errors.md %}
@@ -147,10 +180,8 @@ still be used.
 
 ## More
 
-- Stored procedures with output parameters and the return status: `callProc`,
-  `callProc_`, `outputValue`
-- Table-valued parameters: `tvp`
-- Several result sets: `queryMultiple`, `nextResult`
+- Several result sets of a statement: `queryMultiple`, `nextResult`
+- Output parameters of a statement: `executeWithOutputs`
 - Messages of `PRINT`: `setMessageHandler`
 
 See the [README](https://github.com/mitsuji/mssql-simple#queries) and the

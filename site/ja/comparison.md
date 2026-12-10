@@ -23,7 +23,7 @@ nav_order: 5
 | 行の受け取り方 | タプル、レコード（`FromRow`） | `[SqlValue]` | TH が作るレコード | エンティティ |
 | トランザクション | `withTransaction` | 常に有効。`commit`（または `optAutoCommit`） | HDBC と同じ | `runSqlPool` ごとに一つ |
 | 生成された id | `OUTPUT INSERTED.id` | `OUTPUT` または `lastInsertId` | `lastInsertId` | `insert` が返す |
-| ストアドプロシージャ、TVP | 対応 | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawSql` で `EXEC`（TVP なし） |
+| ストアドプロシージャ、TVP | [対応](mssql-simple#stored-procedures) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawSql` で `EXEC`（TVP なし） |
 | マイグレーション | | | | 対応 |
 
 4 つとも同じ `ConnectSettings`（TLS、Entra ID のトークン）で接続します。
