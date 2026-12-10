@@ -1,0 +1,17 @@
+{%- comment -%}
+  A link to the same page in the other language: /x.html <-> /ja/x.html.
+{%- endcomment -%}
+{%- if page.url contains "/ja/" -%}
+  {%- assign other = page.url | replace_first: "/ja/", "/" -%}
+  {%- assign label = "English" -%}
+{%- else -%}
+  {%- assign other = "/ja" | append: page.url -%}
+  {%- assign label = "日本語" -%}
+{%- endif -%}
+<nav aria-label="Language" class="aux-nav">
+  <ul class="aux-nav-list">
+    <li class="aux-nav-list-item">
+      <a href="{{ other | relative_url }}" class="site-button" lang="{% if label == 'English' %}en{% else %}ja{% endif %}">{{ label }}</a>
+    </li>
+  </ul>
+</nav>
