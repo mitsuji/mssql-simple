@@ -40,7 +40,7 @@ The settings you will use most:
 |---|---|---|
 | `csHost`, `csPort` | `""`, `1433` | The server. For a named instance, its port |
 | `csDatabase` | `""` | The database (`""`: the default database of the login) |
-| `csAuthentication` | | `SqlPassword user password`, or an Entra ID token (`AccessToken`, see [mssql-simple-entra](https://hackage.haskell.org/package/mssql-simple-entra)) |
+| `csAuthentication` | | `SqlPassword user password`, or an Entra ID token (`AccessToken`, see [Microsoft Entra ID](entra)) |
 | `csEncrypt` | `EncryptMandatory` | The whole session is encrypted with TLS 1.2. `EncryptStrict` for TDS 8.0 (TLS first, TLS 1.3 possible; SQL Server 2022, Azure SQL) |
 | `csTrustServerCertificate` | `False` | `True` skips the validation of the server certificate. For development servers with a self-signed certificate only |
 | `csCAFile` | `Nothing` | A PEM file of additional trusted CA certificates (a private CA) |

@@ -50,3 +50,15 @@ executable persistent-example
   build-depends:    persistent >= 2.14 && < 2.19
                   , persistent-mssql >= 0.1 && < 0.2
                   , monad-logger >= 0.3 && < 0.4
+
+-- Built by CI but not run (it needs Azure SQL and a credential).
+executable entra-example
+  import:           example
+  hs-source-dirs:   entra
+  main-is:          Main.hs
+  build-depends:    mssql-simple-entra >= 0.1 && < 0.2
+                  , HDBC >= 2.4 && < 2.5
+                  , HDBC-mssql >= 0.2 && < 0.3
+                  , persistent >= 2.14 && < 2.19
+                  , persistent-mssql >= 0.1 && < 0.2
+                  , monad-logger >= 0.3 && < 0.4

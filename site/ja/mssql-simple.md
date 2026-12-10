@@ -40,7 +40,7 @@ nav_order: 2
 |---|---|---|
 | `csHost`、`csPort` | `""`、`1433` | サーバ。名前付きインスタンスなら、そのポート |
 | `csDatabase` | `""` | データベース（`""` ならログインの既定のデータベース） |
-| `csAuthentication` | | `SqlPassword user password`、または Entra ID のトークン（`AccessToken`。[mssql-simple-entra](https://hackage.haskell.org/package/mssql-simple-entra) を参照） |
+| `csAuthentication` | | `SqlPassword user password`、または Entra ID のトークン（`AccessToken`。[Microsoft Entra ID](entra) を参照） |
 | `csEncrypt` | `EncryptMandatory` | セッション全体を TLS 1.2 で暗号化します。`EncryptStrict` は TDS 8.0（最初に TLS、TLS 1.3 も可。SQL Server 2022、Azure SQL） |
 | `csTrustServerCertificate` | `False` | `True` にするとサーバ証明書を検証しません。自己署名証明書の開発用サーバだけで使います |
 | `csCAFile` | `Nothing` | 追加で信頼する CA 証明書の PEM ファイル（社内 CA など） |
