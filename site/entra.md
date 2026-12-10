@@ -101,7 +101,7 @@ SERVER=myserver           # myserver.database.windows.net
 DB=mydb
 ```
 
-### 1. An Entra administrator for the server
+### 1. An Entra administrator for the server {#entra-administrator}
 
 The administrator can create the users of the identities. A group is
 convenient: its members are all administrators.
@@ -117,7 +117,7 @@ Optionally, turn off SQL authentication (passwords) altogether:
 az sql server ad-only-auth enable -g "$RG" -n "$SERVER"
 ```
 
-### 2. The network
+### 2. The network {#network}
 
 The server accepts only the addresses its firewall allows:
 
@@ -140,7 +140,7 @@ the database (the connection policy `Default` or `Redirect`); mssql-simple
 follows it. The node listens on the ports 11000 to 11999, so they must be
 open for outbound traffic, as 1433.
 
-### 3. A user for the identity
+### 3. A user for the identity {#database-user}
 
 Connect to **the database** (not `master`) as the Entra administrator, with
 the query editor of the portal, Azure Data Studio, SSMS or `sqlcmd -G`, and

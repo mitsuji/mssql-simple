@@ -93,7 +93,7 @@ SERVER=myserver           # myserver.database.windows.net
 DB=mydb
 ```
 
-### 1. サーバーの Entra 管理者 {#1-an-entra-administrator-for-the-server}
+### 1. サーバーの Entra 管理者 {#entra-administrator}
 
 管理者は、ID 用のユーザーを作れます。グループにしておくと、そのメンバー全員が管理者になるので便利です。
 
@@ -108,7 +108,7 @@ az sql server ad-admin create -g "$RG" -s "$SERVER" \
 az sql server ad-only-auth enable -g "$RG" -n "$SERVER"
 ```
 
-### 2. ネットワーク {#2-the-network}
+### 2. ネットワーク {#network}
 
 サーバーは、ファイアウォールで許可したアドレスからの接続だけを受け付けます。
 
@@ -129,7 +129,7 @@ Azure 内からの接続では、ゲートウェイが接続をデータベー�
 `Default` または `Redirect` のとき）。mssql-simple はこれに従います。ノードはポート 11000〜11999
 で待ち受けているので、1433 と同じくこれらのポートへの送信を許可しておく必要があります。
 
-### 3. ID 用のユーザー {#3-a-user-for-the-identity}
+### 3. ID 用のユーザー {#database-user}
 
 Entra 管理者で（`master` ではなく）**対象のデータベース**に接続し、上の表の名前でユーザーを作ります。
 接続には、ポータルのクエリ エディター、Azure Data Studio、SSMS、`sqlcmd -G` などを使います。
