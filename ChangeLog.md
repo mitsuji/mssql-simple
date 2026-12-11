@@ -1,5 +1,18 @@
 # Changelog for mssql-simple
 
+## 0.7.6.0
+
+- Bulk load: `bulkInsert` / `bulkInsertWith` insert rows (`ToRow`, as for
+  `tvp`) with the bulk load protocol (`INSERT BULK`, as `bcp` and
+  `SqlBulkCopy`), much faster than INSERT statements. The types of the
+  columns are read from the table and the values converted to them (an
+  integer to any integer, decimal or floating point column, `Text` to
+  `nvarchar` or to `varchar` in the code page of the column, ...); a value
+  that does not fit is a `BulkError` and nothing is sent. `BulkOptions`:
+  `TABLOCK`, `CHECK_CONSTRAINTS`, `FIRE_TRIGGERS`, `KEEP_NULLS`,
+  `ROWS_PER_BATCH`, `ORDER`.
+- Requires ms-tds >= 0.5.2.
+
 ## 0.7.5.0
 
 - Columns by name: `fieldNamed` (case-insensitive; the first column of the
