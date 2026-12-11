@@ -24,6 +24,7 @@ and runs against SQL Server.
 | Transactions | `withTransaction` | always on; `commit` (or `optAutoCommit`) | as HDBC | one per `runSqlPool` |
 | Generated id | `OUTPUT INSERTED.id` | `OUTPUT` or `lastInsertId` | `lastInsertId` | returned by `insert` |
 | Stored procedures, TVP | [yes](mssql-simple#stored-procedures) | through `withRawConnection` | through HDBC-mssql | `rawSql` with `EXEC` (no TVP) |
+| Bulk load | [`bulkInsert`](mssql-simple#bulk-load) | through `withRawConnection` | through HDBC-mssql | through `rawConnection` |
 | Migration | | | | yes |
 
 All four connect with the same `ConnectSettings` (TLS, Entra ID tokens).

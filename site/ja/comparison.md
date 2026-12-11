@@ -24,6 +24,7 @@ nav_order: 5
 | トランザクション | `withTransaction` | 常に有効。`commit`（または `optAutoCommit`） | HDBC と同じ | `runSqlPool` ごとに一つ |
 | 生成された id | `OUTPUT INSERTED.id` | `OUTPUT` または `lastInsertId` | `lastInsertId` | `insert` が返す |
 | ストアドプロシージャ、TVP | [対応](mssql-simple#stored-procedures) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawSql` で `EXEC`（TVP なし） |
+| バルクロード | [`bulkInsert`](mssql-simple#bulk-load) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawConnection` 経由 |
 | マイグレーション | | | | 対応 |
 
 4 つとも同じ `ConnectSettings`（TLS、Entra ID のトークン）で接続します。

@@ -172,6 +172,15 @@ customersByIds conn ids = do
   return cs
 -- end
 
+-- snippet:bulk
+-- Bulk load: many rows in one request, much faster than INSERT statements.
+-- The columns to fill are named; the others (id, created_at) get their
+-- default. The values are converted to the types of the columns.
+importCustomers :: Connection -> [(Text, Maybe Text)] -> IO Int64
+importCustomers conn rows =
+  bulkInsert conn "dbo.customers" ["name", "email"] rows
+-- end
+
 -- | Create the procedures of procedures.sql (its batches are separated by GO).
 createProcedures :: Connection -> IO ()
 createProcedures conn = do
@@ -231,4 +240,9 @@ main = do
     check "result sets" (["Bob", "Dave"], 2) (map customerName cs'', k)
     byIds <- customersByIds conn [2, 7, 99]
     check "tvp" ["Bob", "Frank"] (map customerName byIds)
+
+    k <- importCustomers conn [ ("User " <> T.pack (show i), Nothing) | i <- [1 .. 1000 :: Int] ]
+    check "bulk" 1000 k
+    users <- searchCustomers conn "User "
+    check "bulk rows" 1000 (length users)
   putStrLn "simple-example: OK"
