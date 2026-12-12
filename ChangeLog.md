@@ -11,6 +11,16 @@
   that does not fit is a `BulkError` and nothing is sent. `BulkOptions`:
   `TABLOCK`, `CHECK_CONSTRAINTS`, `FIRE_TRIGGERS`, `KEEP_NULLS`,
   `ROWS_PER_BATCH`, `ORDER`.
+- Column types: the integers, `bit`, `real` / `float`, `decimal` /
+  `numeric`, `money` / `smallmoney`, the strings and binaries (including
+  `(max)` and `text` / `ntext` / `image`), `uniqueidentifier` and the date
+  and time types. Other types (`sql_variant`, `xml`, CLR types) are a
+  `BulkError`.
+  `char` / `varchar` / `text` values are declared with the collation of the
+  column (`COLLATE`).
+- A server error (a missing table, a constraint) is a `SqlError`, a
+  command timeout cancels the load; the connection stays usable. Inside a
+  transaction, the load is rolled back with it.
 - Requires ms-tds >= 0.5.2.
 
 ## 0.7.5.0
