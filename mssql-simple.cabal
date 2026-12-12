@@ -78,6 +78,7 @@ test-suite mssql-simple-test
                     QueryParamSpec
                     FromRowSpec
                     QuerySpec
+                    BulkSpec
   build-depends:    base
                   , time
                   , uuid-types

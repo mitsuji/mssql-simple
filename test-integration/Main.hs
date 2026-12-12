@@ -483,7 +483,7 @@ querySpec71 open = do
     rs `shouldBe` [(1 :: Int, "a" :: T.Text)]
 
 bulkSpec71 :: IO Connection -> Spec
-bulkSpec71 open =
+bulkSpec71 open = do
   it "loads rows (TDS 7.1)" $ withConnIO open $ \conn -> do
     _ <- execute_ conn "CREATE TABLE #b (id int NOT NULL, name nvarchar(20) NULL, v varchar(10) NULL, d datetime NULL)"
     let t = LocalTime (fromGregorian 2024 1 2) (TimeOfDay 3 4 5)
@@ -491,6 +491,12 @@ bulkSpec71 open =
     n `shouldBe` 2
     rs <- query_ conn "SELECT id, name, v, d FROM #b ORDER BY id"
     rs `shouldBe` [(1 :: Int, Just ("a" :: T.Text), Just ("x" :: T.Text), Just t), (2, Nothing, Nothing, Nothing)]
+  it "loads text, ntext and image columns (TDS 7.1)" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int NOT NULL, t text NULL, nt ntext NULL, im image NULL)"
+    n <- bulkInsert conn "#b" ["id", "t", "nt", "im"] [(1 :: Int, Just ("abc" :: T.Text), Just ("\x3042" :: T.Text), Just (B.pack [1,2])), (2, Nothing, Nothing, Nothing)]
+    n `shouldBe` 2
+    rs <- query_ conn "SELECT id, CAST(t AS varchar(10)), CAST(nt AS nvarchar(10)), CAST(im AS varbinary(10)) FROM #b ORDER BY id"
+    rs `shouldBe` [(1 :: Int, Just ("abc" :: T.Text), Just ("\x3042" :: T.Text), Just (B.pack [1,2])), (2, Nothing, Nothing, Nothing)]
 
 bulkSpec :: IO Connection -> Spec
 bulkSpec open = do
@@ -540,6 +546,16 @@ bulkSpec open = do
     n `shouldBe` 1
     rs <- query_ conn "SELECT nv, vm, v, u, DATALENGTH(u), DATALENGTH(vb) FROM #b"
     rs `shouldBe` [("" :: T.Text, "" :: T.Text, "" :: T.Text, "\x3042\x1F600" :: T.Text, 7 :: Int, 0 :: Int)]
+
+  it "loads text, ntext and image columns" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int, t text COLLATE Japanese_CI_AS NULL, nt ntext NULL, im image NULL)"
+    n <- bulkInsert conn "#b" ["id", "t", "nt", "im"]
+           [ (1 :: Int, Just ("日本語" :: T.Text), Just (T.replicate 5000 "\x3042"), Just (B.replicate 10000 9))
+           , (2, Nothing, Nothing, Nothing) ]
+    n `shouldBe` 2
+    rs <- query_ conn "SELECT id, CAST(t AS varchar(max)), CAST(nt AS nvarchar(max)), DATALENGTH(im) FROM #b ORDER BY id"
+    rs `shouldBe` [ (1 :: Int, Just ("日本語" :: T.Text), Just (T.replicate 5000 "\x3042"), Just (10000 :: Int))
+                  , (2, Nothing, Nothing, Nothing) ]
 
   it "rejects values that do not fit, before sending anything" $ withConnIO open $ \conn -> do
     _ <- execute_ conn "CREATE TABLE #b (i8 tinyint NULL, nv nvarchar(3) NULL, vc varchar(5) COLLATE Latin1_General_CI_AS NULL, dc decimal(3,1) NULL, i int NOT NULL DEFAULT 0)"
