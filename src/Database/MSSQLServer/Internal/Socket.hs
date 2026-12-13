@@ -139,6 +139,9 @@ newConnection st ps ver tmo loginResponse = do
 
 data Request = ReqSqlBatch !SqlBatch
              | ReqRpc !RpcRequest
+             -- | An @INSERT BULK@ statement and its data: the data is sent
+             -- when the statement succeeded
+             | ReqBulk !SqlBatch !BulkLoad
 
 -- | The server did not answer within the command timeout. The request is
 -- cancelled (ATTENTION) and the connection stays usable.
@@ -195,8 +198,8 @@ exchangeWith conn req consumer = mask $ \restore -> do
   -- connection stays usable. The transaction descriptor is stable while the
   -- lock is held.
   desc <- readIORef (connTxDesc conn)
-  let bytes = Put.runPut $ putClientMessage (connPacketSize conn) (message desc)
-  encoded <- try $ restore $ evaluate (LB.length bytes)
+  let bytes = map Put.runPut (messages desc)
+  encoded <- try $ restore $ evaluate (sum (map LB.length bytes))
   case encoded of
     Left (ex :: SomeException) -> putMVar (connLock conn) () >> throwIO ex
     Right _ -> return ()
@@ -234,36 +237,59 @@ exchangeWith conn req consumer = mask $ \restore -> do
     deliver queue dropping item = atomically $
       (readTVar dropping >>= check) `orElse` writeTBQueue queue item
 
-    message desc
-      | ver >= 0x72000000 = case req of
-          ReqSqlBatch b -> CMSqlBatchH (transactionHeaders desc) b
-          ReqRpc r' -> CMRpcRequestH (transactionHeaders desc) r'
-      | otherwise = case req of
-          ReqSqlBatch b -> CMSqlBatch b
-          ReqRpc r' -> CMRpcRequest r'
+    -- the messages of the request: the next one is sent when the response
+    -- to the previous one has no error
+    messages desc = case req of
+      ReqSqlBatch b -> [batch b]
+      ReqRpc r'
+        | ver >= 0x72000000 -> [msg $ CMRpcRequestH (transactionHeaders desc) r']
+        | otherwise -> [msg $ CMRpcRequest r']
+      ReqBulk b bl -> [batch b, putBulkLoadMessage (connPacketSize conn) ver bl]
+      where
+        msg = putClientMessage (connPacketSize conn)
+        batch b
+          | ver >= 0x72000000 = msg $ CMSqlBatchH (transactionHeaders desc) b
+          | otherwise = msg $ CMSqlBatch b
 
     worker bytes state queue dropping = do
-      r <- try $ do
-        -- the state is held while sending, so that an ATTENTION follows the
-        -- whole request
-        sent <- modifyMVar state $ \s -> case s of
-         Aborted -> return (s, False)
-         _ -> do
-          streamSend st bytes
-          return (Running, True)
-        when sent $ do
-          ack <- readResponse (deliver queue dropping . ITokens)
-          cancelled <- modifyMVar state $ \s -> return $ case s of
-            Cancelled -> (Cancelled, True)
-            _ -> (Finished, False)
-          if cancelled
-            then unless ack drain
-            else deliver queue dropping IEnd
+      r <- try $ sendAll bytes
       case r of
         Right () -> return ()
         Left (ex :: SomeException) -> do
           writeIORef (connBroken conn) True
           deliver queue dropping (IError ex)
+
+      where
+        sendAll [] = deliver queue dropping IEnd
+        sendAll (b : rest) = do
+          -- the state is held while sending, so that an ATTENTION follows the
+          -- whole message
+          sent <- modifyMVar state $ \s -> case s of
+           Aborted -> return (s, Just False)
+           Cancelled -> return (s, Nothing) -- cancelled between two messages
+           _ -> do
+            streamSend st b
+            return (Running, Just True)
+          case sent of
+            Just False -> return ()
+            Nothing -> drain
+            Just True -> do
+              failed <- newIORef False
+              ack <- readResponse $ \ts -> do
+                when (any isError ts) $ writeIORef failed True
+                deliver queue dropping (ITokens ts)
+              failed' <- readIORef failed
+              let rest' = if failed' then [] else rest
+              cancelled <- modifyMVar state $ \s -> return $ case s of
+                Cancelled -> (Cancelled, True)
+                _ | null rest' -> (Finished, False)
+                  | otherwise -> (s, False)
+              if cancelled
+                then unless ack drain
+                else sendAll rest'
+        isError t = case t of
+          TSError _ -> True
+          _ -> False
 
     -- discard responses up to the acknowledgment of the ATTENTION
     drain = do

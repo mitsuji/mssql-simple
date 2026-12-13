@@ -35,7 +35,7 @@ import Database.MSSQLServer.Query
 import GHC.Generics (Generic)
 import Data.IORef (newIORef, modifyIORef, readIORef)
 import Data.Int (Int32, Int64)
-import Data.Fixed (E2)
+import Data.Fixed (E0, E2, E3)
 import Data.Time (ZonedTime(..), TimeZone(..), zonedTimeToUTC)
 
 
@@ -61,10 +61,12 @@ main = do
         describe "connect (TDS 7.1, legacy)" $ do
           spec (connect info) info
           describe "query API" $ querySpec71 (connect info)
+          describe "bulk load" $ bulkSpec71 (connect info)
         describe "connectWith (TDS 7.4)" $ do
           spec (connectWith settings) info
           spec74 settings
           describe "query API" $ querySpec (connectWith settings)
+          describe "bulk load" $ bulkSpec (connectWith settings)
           describe "certificate validation" $ certSpec settings caFile
 
 
@@ -479,6 +481,153 @@ querySpec71 open = do
     n `shouldBe` 1
     rs <- query_ conn "SELECT id, name FROM #t"
     rs `shouldBe` [(1 :: Int, "a" :: T.Text)]
+
+bulkSpec71 :: IO Connection -> Spec
+bulkSpec71 open = do
+  it "loads rows (TDS 7.1)" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int NOT NULL, name nvarchar(20) NULL, v varchar(10) NULL, d datetime NULL)"
+    let t = LocalTime (fromGregorian 2024 1 2) (TimeOfDay 3 4 5)
+    n <- bulkInsert conn "#b" ["id", "name", "v", "d"] [(1 :: Int, Just ("a" :: T.Text), Just ("x" :: T.Text), Just t), (2, Nothing, Nothing, Nothing)]
+    n `shouldBe` 2
+    rs <- query_ conn "SELECT id, name, v, d FROM #b ORDER BY id"
+    rs `shouldBe` [(1 :: Int, Just ("a" :: T.Text), Just ("x" :: T.Text), Just t), (2, Nothing, Nothing, Nothing)]
+  it "loads text, ntext and image columns (TDS 7.1)" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int NOT NULL, t text NULL, nt ntext NULL, im image NULL)"
+    n <- bulkInsert conn "#b" ["id", "t", "nt", "im"] [(1 :: Int, Just ("abc" :: T.Text), Just ("\x3042" :: T.Text), Just (B.pack [1,2])), (2, Nothing, Nothing, Nothing)]
+    n `shouldBe` 2
+    rs <- query_ conn "SELECT id, CAST(t AS varchar(10)), CAST(nt AS nvarchar(10)), CAST(im AS varbinary(10)) FROM #b ORDER BY id"
+    rs `shouldBe` [(1 :: Int, Just ("abc" :: T.Text), Just ("\x3042" :: T.Text), Just (B.pack [1,2])), (2, Nothing, Nothing, Nothing)]
+
+bulkSpec :: IO Connection -> Spec
+bulkSpec open = do
+  it "loads rows and converts the values to the types of the columns" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn $ T.unwords
+      [ "CREATE TABLE #b (id int IDENTITY PRIMARY KEY, i8 tinyint NOT NULL, i16 smallint NULL, i32 int NOT NULL, i64 bigint NULL,"
+      , "bt bit NOT NULL, r real NULL, f float NULL, dc decimal(10,2) NULL, nm numeric(5,0) NULL, m money NULL, sm smallmoney NULL,"
+      , "ch char(3) NULL, vc varchar(20) COLLATE Japanese_CI_AS NULL, nc nchar(3) NULL, nv nvarchar(20) NULL,"
+      , "bn binary(2) NULL, vb varbinary(10) NULL, g uniqueidentifier NULL,"
+      , "dt date NULL, tm time(3) NULL, d2 datetime2(3) NULL, d8 datetime NULL, d4 smalldatetime NULL, dto datetimeoffset NULL)" ]
+    let t = LocalTime (fromGregorian 2024 1 2) (TimeOfDay 3 4 5.25)
+        tz = ZonedTime t (TimeZone 540 False "")
+        u = fromMaybe UUID.nil (UUID.fromString "0f5e4a7a-1b2c-4d3e-8f9a-0b1c2d3e4f50")
+    n <- bulkInsert conn "#b" ["i8", "i16", "i32", "i64", "bt", "r", "f", "dc", "nm", "m", "sm", "ch", "vc", "nc", "nv", "bn", "vb", "g", "dt", "tm", "d2", "d8", "d4", "dto"]
+      [ ( 1 :: Int, Just (2 :: Int), 3 :: Int, Just (4 :: Int), True, Just (1 :: Int), Just (2.5 :: Double), Just (1.005 :: Fixed E3), Just (12345 :: Int), Just (1.25 :: Double)
+        , Just (2 :: Int), Just ("ab" :: T.Text), Just ("日本語" :: T.Text), Just ("x" :: T.Text), Just ("\x1F600" :: T.Text), Just (B.pack [1]), Just (B.pack [1,2,3]), Just u
+        , Just (fromGregorian 2024 1 2), Just (TimeOfDay 3 4 5.25), Just t, Just t, Just t, Just tz ) ]
+    n `shouldBe` 1
+    [(i8, i16, i32, i64, bt, r, f, dc, nm, m)] <- query_ conn "SELECT i8, i16, i32, i64, bt, r, f, dc, nm, m FROM #b"
+    (i8, i16, i32, i64, bt, r, f, dc, nm, m) `shouldBe`
+      (1 :: Int, Just (2 :: Int), 3 :: Int, Just (4 :: Int), True, Just (1 :: Float), Just (2.5 :: Double), Just (1.01 :: Fixed E2), Just (12345 :: Fixed E0), Just (1.25 :: Money))
+    [(sm, ch, vc, nc, nv, bn, vb, g)] <- query_ conn "SELECT sm, ch, vc, nc, nv, bn, vb, g FROM #b"
+    (sm, ch, vc, nc, nv, bn, vb, g) `shouldBe`
+      (Just (2 :: Money), Just ("ab " :: T.Text), Just ("日本語" :: T.Text), Just ("x  " :: T.Text), Just ("\x1F600" :: T.Text), Just (B.pack [1, 0]), Just (B.pack [1,2,3]), Just u)
+    [(dt, tm, d2, d8, d4, dto)] <- query_ conn "SELECT dt, tm, d2, d8, d4, dto FROM #b"
+    (dt, tm, d2, d8) `shouldBe` (Just (fromGregorian 2024 1 2), Just (TimeOfDay 3 4 5.25), Just t, Just t)
+    d4 `shouldBe` Just (LocalTime (fromGregorian 2024 1 2) (TimeOfDay 3 4 0))
+    fmap zonedTimeToUTC dto `shouldBe` Just (zonedTimeToUTC tz)
+
+  it "loads NULL, (max) values and many rows" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int NOT NULL, nv nvarchar(max) NULL, vc varchar(max) NULL, vb varbinary(max) NULL)"
+    let big = T.replicate 10000 "\x3042"
+    n1 <- bulkInsert conn "#b" ["id", "nv", "vc", "vb"] [(1 :: Int, Just big, Just (T.replicate 9000 "a"), Just (B.replicate 9000 7)), (2, Nothing, Nothing, Nothing)]
+    n1 `shouldBe` 2
+    rs <- query_ conn "SELECT id, nv, LEN(vc), DATALENGTH(vb) FROM #b ORDER BY id"
+    rs `shouldBe` [(1 :: Int, Just big, Just (9000 :: Int), Just (9000 :: Int)), (2, Nothing, Nothing, Nothing)]
+    n2 <- bulkInsert conn "#b" ["id", "nv"] [ (i, Just (T.pack (show i))) | i <- [3 .. 50002 :: Int] ]
+    n2 `shouldBe` 50000
+    [Only s] <- query_ conn "SELECT SUM(CAST(id AS bigint)) FROM #b"
+    s `shouldBe` (sum [1 .. 50002] :: Int)
+    n3 <- bulkInsert conn "#b" ["id"] ([] :: [Only Int])
+    n3 `shouldBe` 0
+
+  it "loads empty strings and text in a UTF-8 collation" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int, nv nvarchar(max), vm varchar(max), v varchar(10), vb varbinary(max))"
+    n <- bulkInsert conn "#b" ["id", "nv", "vm", "v", "vb"] [(1 :: Int, "" :: T.Text, "" :: T.Text, "" :: T.Text, B.empty)]
+    n `shouldBe` 1
+    rs <- query_ conn "SELECT nv, vm, v, DATALENGTH(vb) FROM #b"
+    rs `shouldBe` [("" :: T.Text, "" :: T.Text, "" :: T.Text, 0 :: Int)]
+    -- UTF-8 collations: SQL Server 2019 (15) and later
+    [Only major] <- query_ conn "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)"
+    if (major :: Int) < 15
+      then pendingWith "UTF-8 collations need SQL Server 2019 or later"
+      else do
+        _ <- execute_ conn "CREATE TABLE #u (u varchar(20) COLLATE Latin1_General_100_CI_AS_SC_UTF8)"
+        m <- bulkInsert conn "#u" ["u"] [Only ("\x3042\x1F600" :: T.Text)]
+        m `shouldBe` 1
+        us <- query_ conn "SELECT u, DATALENGTH(u) FROM #u"
+        us `shouldBe` [("\x3042\x1F600" :: T.Text, 7 :: Int)]
+
+  it "loads text, ntext and image columns" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int, t text COLLATE Japanese_CI_AS NULL, nt ntext NULL, im image NULL)"
+    n <- bulkInsert conn "#b" ["id", "t", "nt", "im"]
+           [ (1 :: Int, Just ("日本語" :: T.Text), Just (T.replicate 5000 "\x3042"), Just (B.replicate 10000 9))
+           , (2, Nothing, Nothing, Nothing) ]
+    n `shouldBe` 2
+    rs <- query_ conn "SELECT id, CAST(t AS varchar(max)), CAST(nt AS nvarchar(max)), DATALENGTH(im) FROM #b ORDER BY id"
+    rs `shouldBe` [ (1 :: Int, Just ("日本語" :: T.Text), Just (T.replicate 5000 "\x3042"), Just (10000 :: Int))
+                  , (2, Nothing, Nothing, Nothing) ]
+
+  it "rejects values that do not fit, before sending anything" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (i8 tinyint NULL, nv nvarchar(3) NULL, vc varchar(5) COLLATE Latin1_General_CI_AS NULL, dc decimal(3,1) NULL, i int NOT NULL DEFAULT 0)"
+    let bulkError :: IO Int64 -> IO String
+        bulkError act = do
+          r <- try act
+          case r of
+            Left (BulkError e) -> return e
+            Right x -> expectationFailure ("loaded " <> show x) >> return ""
+    bulkError (bulkInsert conn "#b" ["i8"] [Only (256 :: Int)]) >>= (`shouldContain` "out of the range")
+    bulkError (bulkInsert conn "#b" ["nv"] [Only ("abcd" :: T.Text)]) >>= (`shouldContain` "too long")
+    bulkError (bulkInsert conn "#b" ["vc"] [Only ("\x3042" :: T.Text)]) >>= (`shouldContain` "code page")
+    bulkError (bulkInsert conn "#b" ["dc"] [Only (100 :: Int)]) >>= (`shouldContain` "out of the range")
+    bulkError (bulkInsert conn "#b" ["i"] [Only (Nothing :: Maybe Int)]) >>= (`shouldContain` "NOT NULL")
+    bulkError (bulkInsert conn "#b" ["i8", "nv"] [Only (1 :: Int)]) >>= (`shouldContain` "2 columns")
+    bulkError (bulkInsert conn "#b" ["i8"] [Only ("x" :: T.Text)]) >>= (`shouldContain` "cannot be stored")
+    [Only c] <- query_ conn "SELECT COUNT(*) FROM #b"
+    c `shouldBe` (0 :: Int)
+
+  it "throws SqlError from the server and the connection stays usable" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int PRIMARY KEY)"
+    r1 <- try (bulkInsert conn "#nope" ["id"] [Only (1 :: Int)])
+    fmap sqlErrorNumber (either Just (const Nothing) r1) `shouldBe` Just 208
+    r2 <- try (bulkInsert conn "#b" ["nope"] [Only (1 :: Int)])
+    fmap sqlErrorNumber (either Just (const Nothing) r2) `shouldBe` Just 207
+    r3 <- try (bulkInsert conn "#b" ["id"] [Only (1 :: Int), Only 1])
+    fmap sqlErrorNumber (either Just (const Nothing) r3) `shouldBe` Just 2627
+    n <- bulkInsert conn "#b" ["id"] [Only (1 :: Int), Only 2]
+    n `shouldBe` 2
+
+  it "takes the options of INSERT BULK" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE dbo.mss_test_bulk (id int NOT NULL, x int NULL DEFAULT 7, CONSTRAINT mss_test_bulk_ck CHECK (id > 0))"
+    _ <- execute_ conn "CREATE TABLE #log (id int)"
+    _ <- execute_ conn "CREATE TRIGGER dbo.mss_test_bulk_tr ON dbo.mss_test_bulk AFTER INSERT AS INSERT INTO #log SELECT id FROM inserted"
+    -- by default: no constraint check, no trigger, defaults for NULL
+    n1 <- bulkInsert conn "dbo.mss_test_bulk" ["id", "x"] [(-1 :: Int, Nothing :: Maybe Int)]
+    n1 `shouldBe` 1
+    rs1 <- query_ conn "SELECT id, x FROM dbo.mss_test_bulk"
+    rs1 `shouldBe` [(-1 :: Int, Just (7 :: Int))]
+    [Only l1] <- query_ conn "SELECT COUNT(*) FROM #log"
+    l1 `shouldBe` (0 :: Int)
+    let opts = defaultBulkOptions { bulkCheckConstraints = True, bulkFireTriggers = True, bulkKeepNulls = True
+                                  , bulkTabLock = True, bulkRowsPerBatch = Just 2, bulkOrder = ["id ASC"] }
+    r <- try (bulkInsertWith opts conn "dbo.mss_test_bulk" ["id", "x"] [(-2 :: Int, Nothing :: Maybe Int)])
+    fmap sqlErrorNumber (either Just (const Nothing) r) `shouldBe` Just 547
+    n2 <- bulkInsertWith opts conn "dbo.mss_test_bulk" ["id", "x"] [(1 :: Int, Nothing :: Maybe Int), (2, Just 3)]
+    n2 `shouldBe` 2
+    rs2 <- query_ conn "SELECT id, x FROM dbo.mss_test_bulk WHERE id > 0 ORDER BY id"
+    rs2 `shouldBe` [(1 :: Int, Nothing :: Maybe Int), (2, Just 3)]
+    [Only l2] <- query_ conn "SELECT COUNT(*) FROM #log"
+    l2 `shouldBe` (2 :: Int)
+    _ <- execute_ conn "DROP TABLE dbo.mss_test_bulk"
+    return ()
+
+  it "is rolled back with the transaction" $ withConnIO open $ \conn -> do
+    _ <- execute_ conn "CREATE TABLE #b (id int)"
+    r <- try $ withTransaction conn $ do
+      _ <- bulkInsert conn "#b" ["id"] [Only (1 :: Int)]
+      throwIO (ErrorCall "rollback")
+    either (\(ErrorCall e) -> e) (const "") r `shouldBe` "rollback"
+    [Only c] <- query_ conn "SELECT COUNT(*) FROM #b"
+    c `shouldBe` (0 :: Int)
 
 querySpec :: IO Connection -> Spec
 querySpec open = do

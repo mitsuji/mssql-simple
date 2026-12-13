@@ -7,6 +7,7 @@ import qualified ConnectionSpec
 import qualified QueryParamSpec
 import qualified FromRowSpec
 import qualified QuerySpec
+import qualified BulkSpec
 
 main :: IO ()
 main = hspec $ do
@@ -16,3 +17,4 @@ main = hspec $ do
   describe "query API parameters" QueryParamSpec.spec
   describe "FromRow" FromRowSpec.spec
   describe "query API (fake server)" QuerySpec.spec
+  describe "Bulk" BulkSpec.spec

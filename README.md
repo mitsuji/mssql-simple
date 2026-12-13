@@ -132,6 +132,27 @@ cs <- query conn "SELECT c.* FROM customers c JOIN @ids i ON c.id = i.id"
 * `tvp` takes tuples, `Only`, or records with `deriving (Generic, ToRow)`.
   The type name can be empty when calling a procedure.
 
+### Bulk load
+
+```haskell
+-- CREATE TABLE dbo.events (id int IDENTITY PRIMARY KEY, kind varchar(20), at datetime2, amount decimal(10,2))
+n <- bulkInsert conn "dbo.events" ["kind", "at", "amount"]
+       [ (kind, at, amount) | ... ] :: IO Int64   -- e.g. (Text, LocalTime, Double) rows
+
+n' <- bulkInsertWith defaultBulkOptions { bulkTabLock = True, bulkCheckConstraints = True }
+        conn "dbo.events" ["kind", "at", "amount"] rows
+```
+
+* The bulk load protocol (`INSERT BULK`, as `bcp` and `SqlBulkCopy`): much
+  faster than INSERT statements for many rows. Rows are `ToRow` values, as
+  for `tvp`.
+* The values are converted to the types of the columns, read from the table
+  (an integer to any integer / decimal / float column, `Text` to `nvarchar`
+  or to `varchar` in the code page of the column, ...). A value that does not
+  fit is a `BulkError`, and nothing is sent.
+* As with `bcp`, constraints are not checked and triggers are not run unless
+  `bulkCheckConstraints` / `bulkFireTriggers` are set.
+
 The original `sql` / `rpc` functions are unchanged.
 
 ### Sharing connections
@@ -255,5 +276,4 @@ tests too.
 
 * Mars support
 * SSPI (Windows / Kerberos) authentication
-* Bulk Load
 * Distributed Transaction

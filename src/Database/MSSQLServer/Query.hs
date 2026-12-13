@@ -53,6 +53,13 @@ module Database.MSSQLServer.Query (
                                   , tvp
                                   , Table
                                   , ToRow (..)
+
+                                  -- * Bulk load
+                                  , bulkInsert
+                                  , bulkInsertWith
+                                  , BulkOptions (..)
+                                  , defaultBulkOptions
+                                  , BulkError (..)
                                   -- ** Rows
                                   , FromRow (..)
                                   , FromField (..)

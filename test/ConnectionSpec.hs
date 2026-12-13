@@ -417,6 +417,76 @@ spec = do
         r `shouldBe` Just ()
         exceptionOf (query1 conn "next") >>= protocolErrorWith "broken"
 
+  describe "bulk load" $ do
+    -- SELECT TOP 0 (the column types), INSERT BULK, then the data (0x07)
+    let bulkServer recv onInsert onData p = do
+          _ <- acceptLogin defaultLoginOpts p
+          loginOk p
+          serveRequests p $ \m -> do
+            modifyIORef recv (msgType m :)
+            case msgType m of
+              0x06 -> sendTokens p [tokDone doneAttn 0 0]
+              0x07 -> onData m
+              _ | "SELECT TOP 0" `T.isPrefixOf` sqlText (msgBody m) -> sendTokens p [tokColMetaData [(int4, "a")], tokDone 0x10 0xc1 0]
+                | "INSERT BULK" `T.isPrefixOf` sqlText (msgBody m) -> onInsert
+                | otherwise -> sendTokens p (echoTokens (sqlText (msgBody m)))
+        rows = [ Only i | i <- [1 .. 3 :: Int] ]
+    it "sends INSERT BULK and then the data, and returns the row count" $ do
+      recv <- newIORef []
+      body <- newEmptyMVar
+      withFakeServer (\p -> bulkServer recv (sendTokens p [tokDone 0 0 0]) (\m -> putMVar body (msgBody m) >> sendTokens p [tokDone 0x10 0 3]) p) $ \port -> do
+        conn <- connectWith (settingsFor port)
+        bulkInsert conn "t" ["a"] rows `shouldReturn` 3
+        b <- takeMVar body
+        B.take 1 b `shouldBe` B.pack [0x81]
+        B.length (B.filter (== 0xd1) b) `shouldSatisfy` (>= 3)
+        query1 conn "next" `shouldReturn` "next"
+        close conn
+      reverse <$> readIORef recv `shouldReturn` [0x01, 0x01, 0x07, 0x01]
+
+    it "does not send the data when INSERT BULK fails" $ do
+      recv <- newIORef []
+      withFakeServer (\p -> bulkServer recv (sendTokens p [tokError 4022 "no bulk", tokDone 0x02 0 0]) (\_ -> sendTokens p [tokDone 0 0 0]) p) $ \port -> do
+        conn <- connectWith (settingsFor port)
+        e <- exceptionOf (bulkInsert conn "t" ["a"] rows)
+        show e `shouldContain` "4022"
+        query1 conn "next" `shouldReturn` "next"
+        isBroken conn `shouldReturn` False
+        close conn
+      reverse <$> readIORef recv `shouldReturn` [0x01, 0x01, 0x01]
+
+    it "cancels on a command timeout while waiting for the response to the data" $ do
+      recv <- newIORef []
+      withFakeServer (\p -> bulkServer recv (sendTokens p [tokDone 0 0 0]) (\_ -> return ()) p) $ \port -> do
+        conn <- connectWith (settingsFor port) { csCommandTimeout = Just 1 }
+        e <- exceptionOf (bulkInsert conn "t" ["a"] rows)
+        show e `shouldContain` "ResponseTimeout"
+        query1 conn "next" `shouldReturn` "next"
+        isBroken conn `shouldReturn` False
+        close conn
+      reverse <$> readIORef recv `shouldReturn` [0x01, 0x01, 0x07, 0x06, 0x01]
+
+    it "does not send the data when cancelled while waiting for INSERT BULK" $ do
+      recv <- newIORef []
+      withFakeServer (\p -> bulkServer recv (return ()) (\_ -> sendTokens p [tokDone 0 0 0]) p) $ \port -> do
+        conn <- connectWith (settingsFor port) { csCommandTimeout = Just 1 }
+        e <- exceptionOf (bulkInsert conn "t" ["a"] rows)
+        show e `shouldContain` "ResponseTimeout"
+        query1 conn "next" `shouldReturn` "next"
+        isBroken conn `shouldReturn` False
+        close conn
+      reverse <$> readIORef recv `shouldReturn` [0x01, 0x01, 0x06, 0x01]
+
+    it "is cancelled by an asynchronous exception (System.Timeout.timeout)" $ do
+      recv <- newIORef []
+      withFakeServer (\p -> bulkServer recv (sendTokens p [tokDone 0 0 0]) (\_ -> return ()) p) $ \port -> do
+        conn <- connectWith (settingsFor port)
+        timeout 500000 (bulkInsert conn "t" ["a"] rows) `shouldReturn` Nothing
+        query1 conn "next" `shouldReturn` "next"
+        isBroken conn `shouldReturn` False
+        close conn
+      reverse <$> readIORef recv `shouldReturn` [0x01, 0x01, 0x07, 0x06, 0x01]
+
   describe "broken connections" $ do
     it "raises ProtocolError when the server closes the connection in a response" $ do
       let script p = do

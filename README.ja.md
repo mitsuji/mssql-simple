@@ -39,6 +39,7 @@ main = do
 * Microsoft Entra ID のアクセストークン（[mssql-simple-entra](mssql-simple-entra)：マネージド ID、ワークロード ID、サービスプリンシパル、Azure CLI）
 * 名前付きパラメータ、行からタプルやレコードへの変換（列の位置または名前で対応）
 * ストアドプロシージャ（出力パラメータ、戻り値）、表値パラメータ、複数の結果セット
+* バルクロード（`INSERT BULK`。値はテーブルの列の型に変換）
 * トランザクション、大きな結果のストリーミング、タイムアウトや非同期例外によるキャンセル（接続はそのまま使えます）
 * varchar を照合順序のコードページでデコード
 * SQL Server 2017、2019、2022 と Azure SQL Database でテスト。GHC 9.2〜9.12
@@ -55,5 +56,4 @@ main = do
 
 * MARS
 * SSPI（Windows / Kerberos）認証
-* Bulk Load
 * 分散トランザクション

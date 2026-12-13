@@ -29,10 +29,16 @@ module Database.MSSQLServer.Query.Simple ( query
                                          , NoMoreResultSets (..)
                                          , IsolationLevel (..)
                                          , withTransactionLevel
+                                         , bulkInsert
+                                         , bulkInsertWith
+                                         , BulkOptions (..)
+                                         , defaultBulkOptions
+                                         , BulkError (..)
                                          ) where
 
 import Control.Exception (Exception, throwIO, mask, onException, catch, SomeException)
-import Control.Monad (void)
+import Control.Monad (void, when)
+import Data.List (zip4)
 import Data.Bits ((.&.))
 import Data.IORef
 import Data.Int (Int64)
@@ -46,6 +52,8 @@ import Database.MSSQLServer.Connection (Connection)
 import Database.MSSQLServer.Internal.Socket (exchangeWith, Request(..))
 import Database.MSSQLServer.Query.Param
 import Database.MSSQLServer.Query.FromRow
+import Database.MSSQLServer.Query.ToRow (ToRow, tvp)
+import Database.MSSQLServer.Query.Bulk
 
 
 -- | Errors returned by the server for a request of the query API.
@@ -340,3 +348,111 @@ withTransactionLevel level conn act = mask $ \restore -> do
       RepeatableRead -> "REPEATABLE READ"
       Serializable -> "SERIALIZABLE"
       Snapshot -> "SNAPSHOT"
+
+
+-- | Options of 'bulkInsertWith' (the options of @INSERT BULK@).
+data BulkOptions = BulkOptions
+  { bulkTabLock          :: !Bool        -- ^ @TABLOCK@: lock the table for the load (faster; minimal logging where the recovery model allows it)
+  , bulkCheckConstraints :: !Bool        -- ^ @CHECK_CONSTRAINTS@: check the CHECK and FOREIGN KEY constraints (not checked by default)
+  , bulkFireTriggers     :: !Bool        -- ^ @FIRE_TRIGGERS@: run the INSERT triggers (not run by default)
+  , bulkKeepNulls        :: !Bool        -- ^ @KEEP_NULLS@: store NULL in columns with a default value (the default is used by default)
+  , bulkRowsPerBatch     :: !(Maybe Int) -- ^ @ROWS_PER_BATCH@: a hint of the number of rows
+  , bulkOrder            :: ![T.Text]    -- ^ @ORDER@: the rows are sorted like the clustered index, e.g. @["id ASC"]@
+  } deriving (Show)
+
+-- | No options.
+defaultBulkOptions :: BulkOptions
+defaultBulkOptions = BulkOptions False False False False Nothing []
+
+-- | A bulk load that cannot be made: the rows do not match the columns, or a
+-- value cannot be converted to the type of its column. Nothing was sent.
+newtype BulkError = BulkError String
+                  deriving (Show, Typeable)
+instance Exception BulkError
+
+-- | Insert rows with the bulk load protocol (as @bcp@ and @SqlBulkCopy@):
+-- much faster than INSERT statements for many rows. The table, the columns
+-- to fill (in the order of the fields of the rows) and the rows; returns the
+-- number of rows inserted.
+--
+-- > n <- bulkInsert conn "dbo.items" ["id", "name"] [(1 :: Int, "a" :: Text), (2, "b")]
+--
+-- The rows are 'ToRow' values, as for 'Database.MSSQLServer.Query.tvp'
+-- (tuples, 'Database.MSSQLServer.Query.Only', records with @deriving
+-- (Generic, ToRow)@). The server requires the values in the exact types of
+-- the columns: the types are read from the table first, and the values are
+-- converted (an integer to any integer, decimal or floating point column, a
+-- 'T.Text' to @nvarchar@ or to @varchar@ in the code page of the column, a
+-- 'Data.Time.LocalTime' to @datetime2@ or @datetime@, ...). A value that does
+-- not fit (out of range, too long, a character not in the code page) is a
+-- 'BulkError', and nothing is sent.
+--
+-- Columns that are left out get their default value (an identity column is
+-- left out to get its next value). Constraints are not checked and triggers
+-- are not run unless the options say so ('bulkInsertWith').
+--
+-- The rows are encoded before anything is sent: for a very large load, call
+-- it with batches of rows. One call is one statement: it is rolled back as a
+-- whole when it fails.
+bulkInsert :: ToRow r => Connection -> T.Text -> [T.Text] -> [r] -> IO Int64
+bulkInsert = bulkInsertWith defaultBulkOptions
+
+-- | 'bulkInsert' with options.
+bulkInsertWith :: ToRow r => BulkOptions -> Connection -> T.Text -> [T.Text] -> [r] -> IO Int64
+bulkInsertWith _ _ _ _ [] = return 0
+bulkInsertWith opts conn table cols rows = do
+  let Table _ sourceTypes vals = tvp "" rows
+  when (length sourceTypes /= length cols) $
+    throwIO $ BulkError $ show (length cols) <> " columns, but rows of " <> show (length sourceTypes) <> " fields"
+  -- the types of the columns
+  let select = "SELECT TOP 0 " <> T.intercalate ", " (map quoteName cols) <> " FROM " <> table
+  mcds <- withResults conn (ReqSqlBatch (SqlBatch select)) nextResultSet
+  (flags, targetTypes) <- case mcds of
+    Just cs | length cs == length cols -> return $ unzip [ (fl, ti) | MetaColumnData _ fl ti _ _ <- cs ]
+    _ -> throwIO $ BulkError "could not read the types of the columns"
+  typeNames <- either (throwIO . BulkError) return $ sequence
+    [ either (\e -> Left (T.unpack c <> ": " <> e)) Right (bulkTypeName ti) | (c, ti) <- zip cols targetTypes ]
+  -- the collations of char / varchar / text columns, which INSERT BULK
+  -- declares by name (else the values would be taken in the default
+  -- collation of the database)
+  collations <- if any hasCodePage targetTypes then collationNames select else return (map (const Nothing) cols)
+  let declarations = [ quoteName c <> " " <> tn <> (if hasCodePage ti then maybe "" (" COLLATE " <>) coll else "")
+                     | (c, tn, coll, ti) <- zip4 cols typeNames collations targetTypes ]
+  -- convert every value before anything is sent
+  let convertRow (n :: Int) row = sequence
+        [ either (\e -> Left ("row " <> show n <> ", column " <> T.unpack c <> ": " <> e)) Right (convertValue t s v)
+        | (c, t, s, v) <- zip4 cols targetTypes sourceTypes row ]
+  vals' <- either (throwIO . BulkError) return $ sequence (zipWith convertRow [1 ..] vals)
+  let stmt = "INSERT BULK " <> table
+             <> " (" <> T.intercalate ", " declarations <> ")"
+             <> withOptions
+      bulk = BulkLoad (zipWith3 BulkColumn cols flags targetTypes) vals'
+  withResults conn (ReqBulk (SqlBatch stmt) bulk) $ \rs -> do
+    drainAll rs
+    readIORef (rCount rs)
+  where
+    withOptions = case options of
+      [] -> ""
+      os -> " WITH (" <> T.intercalate ", " os <> ")"
+    options = [ "TABLOCK" | bulkTabLock opts ]
+           ++ [ "CHECK_CONSTRAINTS" | bulkCheckConstraints opts ]
+           ++ [ "FIRE_TRIGGERS" | bulkFireTriggers opts ]
+           ++ [ "KEEP_NULLS" | bulkKeepNulls opts ]
+           ++ [ "ROWS_PER_BATCH = " <> T.pack (show n) | Just n <- [bulkRowsPerBatch opts] ]
+           ++ [ "ORDER (" <> T.intercalate ", " (bulkOrder opts) <> ")" | not (null (bulkOrder opts)) ]
+    quoteName c = "[" <> T.replace "]" "]]" c <> "]"
+    hasCodePage ti = case ti of
+      TIBigChar _ _ -> True
+      TIBigVarChar _ _ -> True
+      TIText _ _ -> True
+      _ -> False
+    -- the collation_name column of sp_describe_first_result_set
+    collationNames select = withResults conn (ReqRpc (procedureRequest "sp_describe_first_result_set" ["@tsql" =: select])) $ \rs -> do
+      m <- nextResultSet rs
+      case m of
+        Nothing -> throwIO $ BulkError "could not read the collations of the columns"
+        Just mcds' -> case lookup "collation_name" (zip [ n | MetaColumnData _ _ _ _ n <- mcds' ] (zip [0 :: Int ..] mcds')) of
+          Nothing -> throwIO $ BulkError "could not read the collations of the columns"
+          Just (i, MetaColumnData _ _ ti _ _) -> do
+            let go acc = nextRow rs >>= maybe (return (reverse acc)) (\vs -> go (fromRawBytes ti (vs !! i) : acc))
+            go []
