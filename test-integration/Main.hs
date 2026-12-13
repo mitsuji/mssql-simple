@@ -541,11 +541,21 @@ bulkSpec open = do
     n3 `shouldBe` 0
 
   it "loads empty strings and text in a UTF-8 collation" $ withConnIO open $ \conn -> do
-    _ <- execute_ conn "CREATE TABLE #b (id int, nv nvarchar(max), vm varchar(max), v varchar(10), u varchar(20) COLLATE Latin1_General_100_CI_AS_SC_UTF8, vb varbinary(max))"
-    n <- bulkInsert conn "#b" ["id", "nv", "vm", "v", "u", "vb"] [(1 :: Int, "" :: T.Text, "" :: T.Text, "" :: T.Text, "\x3042\x1F600" :: T.Text, B.empty)]
+    _ <- execute_ conn "CREATE TABLE #b (id int, nv nvarchar(max), vm varchar(max), v varchar(10), vb varbinary(max))"
+    n <- bulkInsert conn "#b" ["id", "nv", "vm", "v", "vb"] [(1 :: Int, "" :: T.Text, "" :: T.Text, "" :: T.Text, B.empty)]
     n `shouldBe` 1
-    rs <- query_ conn "SELECT nv, vm, v, u, DATALENGTH(u), DATALENGTH(vb) FROM #b"
-    rs `shouldBe` [("" :: T.Text, "" :: T.Text, "" :: T.Text, "\x3042\x1F600" :: T.Text, 7 :: Int, 0 :: Int)]
+    rs <- query_ conn "SELECT nv, vm, v, DATALENGTH(vb) FROM #b"
+    rs `shouldBe` [("" :: T.Text, "" :: T.Text, "" :: T.Text, 0 :: Int)]
+    -- UTF-8 collations: SQL Server 2019 (15) and later
+    [Only major] <- query_ conn "SELECT CAST(SERVERPROPERTY('ProductMajorVersion') AS int)"
+    if (major :: Int) < 15
+      then pendingWith "UTF-8 collations need SQL Server 2019 or later"
+      else do
+        _ <- execute_ conn "CREATE TABLE #u (u varchar(20) COLLATE Latin1_General_100_CI_AS_SC_UTF8)"
+        m <- bulkInsert conn "#u" ["u"] [Only ("\x3042\x1F600" :: T.Text)]
+        m `shouldBe` 1
+        us <- query_ conn "SELECT u, DATALENGTH(u) FROM #u"
+        us `shouldBe` [("\x3042\x1F600" :: T.Text, 7 :: Int)]
 
   it "loads text, ntext and image columns" $ withConnIO open $ \conn -> do
     _ <- execute_ conn "CREATE TABLE #b (id int, t text COLLATE Japanese_CI_AS NULL, nt ntext NULL, im image NULL)"
