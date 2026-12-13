@@ -16,7 +16,7 @@ common example
   other-modules:    Example
   build-depends:    base >= 4.16 && < 5
                   , text
-                  , mssql-simple >= 0.7.5 && < 0.8
+                  , mssql-simple >= 0.7.6 && < 0.8
 
 executable simple-example
   import:           example

@@ -23,7 +23,7 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
 
 | パッケージ | 内容 | 向いている場面 |
 |---|---|---|
-| [mssql-simple](mssql-simple) | パラメータ付きの SQL、行からレコードへの変換、ストアドプロシージャ、表値パラメータ、ストリーミング | SQL を自分で書くとき。ほかのライブラリはこれの上に作られています |
+| [mssql-simple](mssql-simple) | パラメータ付きの SQL、行からレコードへの変換、ストアドプロシージャ、表値パラメータ、バルクロード、ストリーミング | SQL を自分で書くとき。ほかのライブラリはこれの上に作られています |
 | [HDBC-mssql](hdbc-mssql) | [HDBC](https://hackage.haskell.org/package/HDBC) のドライバ | HDBC や、型付きのクエリを書く [HRR (relational-record)](https://hackage.haskell.org/package/relational-query-HDBC) を使うとき |
 | [persistent-mssql](persistent-mssql) | [persistent](https://hackage.haskell.org/package/persistent) のバックエンド | persistent（Yesod、Servant など）のエンティティやマイグレーションを使うとき |
 | [mssql-simple-entra](entra) | Microsoft Entra ID のトークン取得：マネージド ID、ワークロード ID、サービスプリンシパル、Azure CLI | パスワードなしで Azure SQL に接続するとき |

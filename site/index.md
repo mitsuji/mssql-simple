@@ -22,7 +22,7 @@ certificate, and support Microsoft Entra ID (Azure AD) authentication.
 
 | Package | What it is | Use it when |
 |---|---|---|
-| [mssql-simple](mssql-simple) | SQL with parameters, rows to records, stored procedures, table-valued parameters, streaming | You write SQL yourself. The core library: the others are built on it |
+| [mssql-simple](mssql-simple) | SQL with parameters, rows to records, stored procedures, table-valued parameters, bulk load, streaming | You write SQL yourself. The core library: the others are built on it |
 | [HDBC-mssql](hdbc-mssql) | A driver for [HDBC](https://hackage.haskell.org/package/HDBC) | You use HDBC, or [HRR (relational-record)](https://hackage.haskell.org/package/relational-query-HDBC) for typed queries |
 | [persistent-mssql](persistent-mssql) | A backend for [persistent](https://hackage.haskell.org/package/persistent) | You use persistent (Yesod, Servant ...) entities and migrations |
 | [mssql-simple-entra](entra) | Microsoft Entra ID tokens: managed identity, workload identity, service principal, Azure CLI | You connect to Azure SQL without a password |

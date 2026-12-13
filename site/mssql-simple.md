@@ -168,6 +168,37 @@ reads none). The output parameters are the second element of the result of
 `deriving (Generic, ToRow)`; their fields are the columns of the type, in
 order.
 
+## Bulk load
+
+`bulkInsert` loads many rows in one request with the bulk load protocol
+(`INSERT BULK`, as `bcp` and `SqlBulkCopy` do): much faster than INSERT
+statements for thousands of rows.
+
+{% include snippets/simple/bulk.md %}
+
+- The rows are tuples, `Only`, or records with `deriving (Generic, ToRow)`,
+  as for `tvp`. Their fields fill the named columns, in order. The other
+  columns get their default (an `IDENTITY` column its next value).
+- The server wants the values in the exact types of the columns, so the
+  types are read from the table first and the values are converted: an
+  `Int` to `tinyint` ... `bigint`, `decimal` or `float`, a `Text` to
+  `nvarchar`, or to `varchar` in the code page of the column, a `LocalTime`
+  to `datetime2` or `datetime`, and so on. A value that does not fit (out of
+  range, too long, a character the code page does not have, NULL for a NOT
+  NULL column) is a `BulkError`, and nothing is sent.
+- As with `bcp`, CHECK and FOREIGN KEY constraints are not checked and
+  triggers are not run, unless the options say so:
+
+```haskell
+bulkInsertWith defaultBulkOptions { bulkCheckConstraints = True, bulkFireTriggers = True, bulkTabLock = True }
+  conn "dbo.customers" ["name", "email"] rows
+```
+
+- A call is one statement: it is rolled back as a whole when it fails, and
+  it is part of the transaction of `withTransaction`. The rows are encoded
+  before they are sent, so load a very large data set in batches (e.g. of
+  10,000 rows).
+
 ## Errors
 
 {% include snippets/simple/errors.md %}

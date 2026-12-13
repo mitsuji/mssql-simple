@@ -160,6 +160,36 @@ Web アプリでは、たいてい [resource-pool](https://hackage.haskell.org/p
 `tvp` は文のパラメータにも使えます（`query conn "SELECT ... JOIN @ids ..." ["@ids" =: tvp "dbo.id_list" rows]`）。
 行は `deriving (Generic, ToRow)` したレコードでもよく、そのフィールドが順にテーブル型の列になります。
 
+## バルクロード {#bulk-load}
+
+`bulkInsert` は、バルクロードのプロトコル（`INSERT BULK`。`bcp` や
+`SqlBulkCopy` と同じ）で多くの行を 1 回のリクエストで挿入します。数千行以上
+なら INSERT 文よりずっと速くなります。
+
+{% include snippets/simple/bulk.md %}
+
+- 行は `tvp` と同じく、タプル、`Only`、`deriving (Generic, ToRow)` のレコード
+  です。フィールドが、名前を挙げた列に順に入ります。それ以外の列は既定値
+  （`IDENTITY` 列は次の値）になります。
+- サーバーは列の型そのままの値を求めるので、先にテーブルから列の型を読み、
+  値を変換します。`Int` は `tinyint` 〜 `bigint`、`decimal`、`float` に、
+  `Text` は `nvarchar` に、または列のコードページで `varchar` に、
+  `LocalTime` は `datetime2` や `datetime` に、などです。入らない値（範囲外、
+  長すぎる、コードページにない文字、NOT NULL の列への NULL）は `BulkError`
+  になり、何も送られません。
+- `bcp` と同じく、CHECK 制約と外部キーは検査されず、トリガーも動きません。
+  必要ならオプションで指定します。
+
+```haskell
+bulkInsertWith defaultBulkOptions { bulkCheckConstraints = True, bulkFireTriggers = True, bulkTabLock = True }
+  conn "dbo.customers" ["name", "email"] rows
+```
+
+- 1 回の呼び出しが 1 つの文です。失敗するとまとめてロールバックされ、
+  `withTransaction` のトランザクションにも含まれます。行は送る前にすべて
+  エンコードするので、とても大きなデータは分けて（たとえば 1 万行ずつ）
+  入れてください。
+
 ## エラー {#errors}
 
 {% include snippets/simple/errors.md %}
