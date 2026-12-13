@@ -1,7 +1,7 @@
 ---
 title: サンプルアプリ（wp-like）
 parent: 日本語
-nav_order: 8
+nav_order: 9
 ---
 
 # サンプルアプリ：wp-like

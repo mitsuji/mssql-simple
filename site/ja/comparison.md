@@ -1,7 +1,7 @@
 ---
 title: ライブラリの比較
 parent: 日本語
-nav_order: 5
+nav_order: 6
 ---
 
 # ライブラリの比較
@@ -16,18 +16,18 @@ nav_order: 5
 
 ## どれを使うか {#which-one}
 
-| | mssql-simple | HDBC-mssql | HRR | persistent-mssql |
-|---|---|---|---|---|
-| 書くもの | SQL | SQL | Haskell（型付きのクエリ） | Haskell（エンティティ、フィルタ）と SQL |
-| パラメータ | `@name` | `?` | プレースホルダ | 値 |
-| 行の受け取り方 | タプル、レコード（`FromRow`） | `[SqlValue]` | TH が作るレコード | エンティティ |
-| トランザクション | `withTransaction` | 常に有効。`commit`（または `optAutoCommit`） | HDBC と同じ | `runSqlPool` ごとに一つ |
-| 生成された id | `OUTPUT INSERTED.id` | `OUTPUT` または `lastInsertId` | `lastInsertId` | `insert` が返す |
-| ストアドプロシージャ、TVP | [対応](mssql-simple#stored-procedures) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawSql` で `EXEC`（TVP なし） |
-| バルクロード | [`bulkInsert`](mssql-simple#bulk-load) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawConnection` 経由 |
-| マイグレーション | | | | 対応 |
+| | mssql-simple | HDBC-mssql | HRR | persistent-mssql | beam-mssql |
+|---|---|---|---|---|---|
+| 書くもの | SQL | SQL | Haskell（型付きのクエリ） | Haskell（エンティティ、フィルタ）と SQL | Haskell（型付きのクエリ） |
+| パラメータ | `@name` | `?` | プレースホルダ | 値 | 値（`val_`） |
+| 行の受け取り方 | タプル、レコード（`FromRow`） | `[SqlValue]` | TH が作るレコード | エンティティ | テーブルのレコード |
+| トランザクション | `withTransaction` | 常に有効。`commit`（または `optAutoCommit`） | HDBC と同じ | `runSqlPool` ごとに一つ | mssql-simple の `withTransaction` |
+| 生成された id | `OUTPUT INSERTED.id` | `OUTPUT` または `lastInsertId` | `lastInsertId` | `insert` が返す | `runInsertReturningList` |
+| ストアドプロシージャ、TVP | [対応](mssql-simple#stored-procedures) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawSql` で `EXEC`（TVP なし） | 同じ接続で mssql-simple を使う |
+| バルクロード | [`bulkInsert`](mssql-simple#bulk-load) | `withRawConnection` 経由 | HDBC-mssql 経由 | `rawConnection` 経由 | 同じ接続で mssql-simple を使う |
+| マイグレーション | | | | 対応 | 対応（beam-migrate） |
 
-4 つとも同じ `ConnectSettings`（TLS、Entra ID のトークン）で接続します。
+5 つとも同じ `ConnectSettings`（TLS、Entra ID のトークン）で接続します。
 
 ## 接続 {#connecting}
 
@@ -47,6 +47,10 @@ persistent-mssql：
 
 {% include snippets/persistent/connect.md %}
 
+beam-mssql：
+
+{% include snippets/beam/connect.md %}
+
 ## 1 行の取得 {#getting-one-row}
 
 mssql-simple：
@@ -64,6 +68,10 @@ HRR：
 persistent-mssql：
 
 {% include snippets/persistent/select-one.md %}
+
+beam-mssql：
+
+{% include snippets/beam/lookup.md %}
 
 ## 追加と id の取得 {#inserting-and-getting-the-id}
 
@@ -83,6 +91,10 @@ persistent-mssql：
 
 {% include snippets/persistent/insert.md %}
 
+beam-mssql：
+
+{% include snippets/beam/insert.md %}
+
 ## 更新 {#updating}
 
 mssql-simple：
@@ -100,6 +112,10 @@ HRR（`tsqlUpdate` を使います。[ガイド](hdbc-mssql#inserting-updating-a
 persistent-mssql：
 
 {% include snippets/persistent/update.md %}
+
+beam-mssql：
+
+{% include snippets/beam/update.md %}
 
 ## 削除 {#deleting}
 
@@ -119,6 +135,10 @@ persistent-mssql：
 
 {% include snippets/persistent/delete.md %}
 
+beam-mssql：
+
+{% include snippets/beam/delete.md %}
+
 ## トランザクション {#transactions}
 
 mssql-simple：
@@ -133,6 +153,10 @@ persistent-mssql：
 
 {% include snippets/persistent/transaction.md %}
 
+beam-mssql：
+
+{% include snippets/beam/transaction.md %}
+
 ## エラー {#errors}
 
 mssql-simple：
@@ -146,3 +170,5 @@ HDBC-mssql：
 persistent-mssql：
 
 {% include snippets/persistent/errors.md %}
+
+beam-mssql は mssql-simple と同じく `SqlError` を投げます。

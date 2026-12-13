@@ -25,15 +25,16 @@ certificate, and support Microsoft Entra ID (Azure AD) authentication.
 | [mssql-simple](mssql-simple) | SQL with parameters, rows to records, stored procedures, table-valued parameters, bulk load, streaming | You write SQL yourself. The core library: the others are built on it |
 | [HDBC-mssql](hdbc-mssql) | A driver for [HDBC](https://hackage.haskell.org/package/HDBC) | You use HDBC, or [HRR (relational-record)](https://hackage.haskell.org/package/relational-query-HDBC) for typed queries |
 | [persistent-mssql](persistent-mssql) | A backend for [persistent](https://hackage.haskell.org/package/persistent) | You use persistent (Yesod, Servant ...) entities and migrations |
+| [beam-mssql](beam-mssql) | A backend for [beam](https://haskell-beam.github.io/beam/) | You write typed queries (joins, aggregates, window functions) in Haskell, with beam-migrate |
 | [mssql-simple-entra](entra) | Microsoft Entra ID tokens: managed identity, workload identity, service principal, Azure CLI | You connect to Azure SQL without a password |
 | [ms-tds](ms-tds) | The TDS protocol: messages, types, TLS transport | You build your own client (the other libraries use it) |
 
 ```
                      your application
-        +----------------+------------------+
-        | HDBC / HRR     | persistent       |
-        | HDBC-mssql     | persistent-mssql |
-        +----------------+------------------+---------------+
+        +--------------+------------------+-----------------+
+        | HDBC / HRR   | persistent       | beam            |
+        | HDBC-mssql   | persistent-mssql | beam-mssql      |
+        +--------------+------------------+-----------------+
         | mssql-simple     (+ mssql-simple-entra: Entra ID) |
         +---------------------------------------------------+
         | ms-tds             (TDS protocol, TLS)            |
@@ -41,8 +42,8 @@ certificate, and support Microsoft Entra ID (Azure AD) authentication.
      SQL Server 2008+ / Azure SQL Database / Managed Instance
 ```
 
-All of them are on [Hackage](https://hackage.haskell.org/packages/search?terms=mssql)
-and in [Stackage](https://www.stackage.org/).
+All of them are on [Hackage](https://hackage.haskell.org/packages/search?terms=mssql),
+and all but beam-mssql are in [Stackage](https://www.stackage.org/).
 
 ## A taste
 
@@ -73,5 +74,5 @@ versions of the libraries.
 
 - [haskell-mssql-wp-like](https://github.com/mitsuji/haskell-mssql-wp-like):
   a small WordPress-like blog (Scotty + Vue) whose database access is written
-  four times, with mssql-simple, HDBC-mssql, HRR and persistent-mssql. The same
+  five times, with mssql-simple, HDBC-mssql, HRR, persistent-mssql and beam-mssql. The same
   API tests pass with each of them. See [the sample app](wp-like).

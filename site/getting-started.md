@@ -57,6 +57,7 @@ With **cabal**, add the package to `build-depends` in your `.cabal` file:
                   , mssql-simple        >= 0.7.5 && < 0.8
                   -- or, for HDBC:        HDBC, HDBC-mssql >= 0.2 && < 0.3
                   -- or, for persistent:  persistent, persistent-mssql >= 0.1 && < 0.2
+                  -- or, for beam:        beam-core, beam-mssql >= 0.1 && < 0.2
                   -- for Entra ID:        mssql-simple-entra >= 0.1 && < 0.2
 ```
 
@@ -92,5 +93,6 @@ Now go on with the library you use:
 - [mssql-simple](mssql-simple): SQL with parameters
 - [HDBC-mssql](hdbc-mssql): HDBC and HRR
 - [persistent-mssql](persistent-mssql): persistent
+- [beam-mssql](beam-mssql): beam
 
 or compare them [side by side](comparison).

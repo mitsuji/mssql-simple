@@ -1,7 +1,7 @@
 title: Haskell for SQL Server
 description: >-
   Pure Haskell libraries for Microsoft SQL Server and Azure SQL:
-  ms-tds, mssql-simple, mssql-simple-entra, HDBC-mssql and persistent-mssql.
+  ms-tds, mssql-simple, mssql-simple-entra, HDBC-mssql, persistent-mssql and beam-mssql.
 theme: just-the-docs
 url: https://mitsuji.github.io
 baseurl: /mssql-simple

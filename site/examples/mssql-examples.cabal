@@ -52,6 +52,23 @@ executable persistent-example
                   , monad-logger >= 0.3 && < 0.4
 
 -- Built by CI but not run (it needs Azure SQL and a credential).
+-- beam-mssql is not on Hackage yet: build this example with -f beam.
+flag beam
+  description: Build the beam-mssql example
+  default:     False
+  manual:      True
+
+executable beam-example
+  import:           example
+  hs-source-dirs:   beam
+  main-is:          Main.hs
+  if !flag(beam)
+    buildable: False
+  build-depends:    time
+                  , beam-core >= 0.11 && < 0.12
+                  , beam-migrate >= 0.6 && < 0.7
+                  , beam-mssql >= 0.1 && < 0.2
+
 executable entra-example
   import:           example
   hs-source-dirs:   entra

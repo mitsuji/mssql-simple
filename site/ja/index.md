@@ -26,15 +26,16 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
 | [mssql-simple](mssql-simple) | パラメータ付きの SQL、行からレコードへの変換、ストアドプロシージャ、表値パラメータ、バルクロード、ストリーミング | SQL を自分で書くとき。ほかのライブラリはこれの上に作られています |
 | [HDBC-mssql](hdbc-mssql) | [HDBC](https://hackage.haskell.org/package/HDBC) のドライバ | HDBC や、型付きのクエリを書く [HRR (relational-record)](https://hackage.haskell.org/package/relational-query-HDBC) を使うとき |
 | [persistent-mssql](persistent-mssql) | [persistent](https://hackage.haskell.org/package/persistent) のバックエンド | persistent（Yesod、Servant など）のエンティティやマイグレーションを使うとき |
+| [beam-mssql](beam-mssql) | [beam](https://haskell-beam.github.io/beam/) のバックエンド | 型付きのクエリ（結合、集計、ウィンドウ関数）を Haskell で書き、beam-migrate を使うとき |
 | [mssql-simple-entra](entra) | Microsoft Entra ID のトークン取得：マネージド ID、ワークロード ID、サービスプリンシパル、Azure CLI | パスワードなしで Azure SQL に接続するとき |
 | [ms-tds](ms-tds) | TDS プロトコル：メッセージ、型、TLS の通信路 | 独自のクライアントを作るとき（ほかのライブラリが使っています） |
 
 ```
                      your application
-        +----------------+------------------+
-        | HDBC / HRR     | persistent       |
-        | HDBC-mssql     | persistent-mssql |
-        +----------------+------------------+---------------+
+        +--------------+------------------+-----------------+
+        | HDBC / HRR   | persistent       | beam            |
+        | HDBC-mssql   | persistent-mssql | beam-mssql      |
+        +--------------+------------------+-----------------+
         | mssql-simple     (+ mssql-simple-entra: Entra ID) |
         +---------------------------------------------------+
         | ms-tds             (TDS protocol, TLS)            |
@@ -42,8 +43,8 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
      SQL Server 2008+ / Azure SQL Database / Managed Instance
 ```
 
-すべて [Hackage](https://hackage.haskell.org/packages/search?terms=mssql) と
-[Stackage](https://www.stackage.org/) にあります。
+すべて [Hackage](https://hackage.haskell.org/packages/search?terms=mssql) にあり、
+beam-mssql 以外は [Stackage](https://www.stackage.org/) にもあります。
 
 ## 例
 
@@ -72,5 +73,5 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
 
 - [haskell-mssql-wp-like](https://github.com/mitsuji/haskell-mssql-wp-like)：
   WordPress 風の小さなブログ（Scotty + Vue）。データベースへのアクセスを
-  mssql-simple、HDBC-mssql、HRR、persistent-mssql の 4 通りで実装していて、
+  mssql-simple、HDBC-mssql、HRR、persistent-mssql、beam-mssql の 5 通りで実装していて、
   どれを選んでも同じ API テストが通ります。[紹介ページ](wp-like)もあります。
