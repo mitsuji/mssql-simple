@@ -1,7 +1,7 @@
 ---
 title: 応用的なトピック
 parent: 日本語
-nav_order: 7
+nav_order: 8
 ---
 
 # 応用的なトピック

@@ -1,6 +1,6 @@
 ---
 title: Side by side
-nav_order: 6
+nav_order: 7
 ---
 
 # Side by side
@@ -16,18 +16,18 @@ and runs against SQL Server.
 
 ## Which one?
 
-| | mssql-simple | HDBC-mssql | HRR | persistent-mssql |
-|---|---|---|---|---|
-| You write | SQL | SQL | Haskell (typed queries) | Haskell (entities, filters) and SQL |
-| Parameters | `@name` | `?` | placeholders | values |
-| Rows are | tuples, records (`FromRow`) | `[SqlValue]` | records made by TH | entities |
-| Transactions | `withTransaction` | always on; `commit` (or `optAutoCommit`) | as HDBC | one per `runSqlPool` |
-| Generated id | `OUTPUT INSERTED.id` | `OUTPUT` or `lastInsertId` | `lastInsertId` | returned by `insert` |
-| Stored procedures, TVP | [yes](mssql-simple#stored-procedures) | through `withRawConnection` | through HDBC-mssql | `rawSql` with `EXEC` (no TVP) |
-| Bulk load | [`bulkInsert`](mssql-simple#bulk-load) | through `withRawConnection` | through HDBC-mssql | through `rawConnection` |
-| Migration | | | | yes |
+| | mssql-simple | HDBC-mssql | HRR | persistent-mssql | beam-mssql |
+|---|---|---|---|---|---|
+| You write | SQL | SQL | Haskell (typed queries) | Haskell (entities, filters) and SQL | Haskell (typed queries) |
+| Parameters | `@name` | `?` | placeholders | values | values (`val_`) |
+| Rows are | tuples, records (`FromRow`) | `[SqlValue]` | records made by TH | entities | records of the tables |
+| Transactions | `withTransaction` | always on; `commit` (or `optAutoCommit`) | as HDBC | one per `runSqlPool` | `withTransaction` of mssql-simple |
+| Generated id | `OUTPUT INSERTED.id` | `OUTPUT` or `lastInsertId` | `lastInsertId` | returned by `insert` | `runInsertReturningList` |
+| Stored procedures, TVP | [yes](mssql-simple#stored-procedures) | through `withRawConnection` | through HDBC-mssql | `rawSql` with `EXEC` (no TVP) | mssql-simple on the same connection |
+| Bulk load | [`bulkInsert`](mssql-simple#bulk-load) | through `withRawConnection` | through HDBC-mssql | through `rawConnection` | mssql-simple on the same connection |
+| Migration | | | | yes | yes (beam-migrate) |
 
-All four connect with the same `ConnectSettings` (TLS, Entra ID tokens).
+All five connect with the same `ConnectSettings` (TLS, Entra ID tokens).
 
 ## Connecting
 
@@ -46,6 +46,10 @@ HRR:
 persistent-mssql:
 
 {% include snippets/persistent/connect.md %}
+
+beam-mssql:
+
+{% include snippets/beam/connect.md %}
 
 ## Getting one row
 
@@ -66,6 +70,10 @@ persistent-mssql:
 
 {% include snippets/persistent/select-one.md %}
 
+beam-mssql:
+
+{% include snippets/beam/lookup.md %}
+
 ## Inserting and getting the id
 
 mssql-simple:
@@ -83,6 +91,10 @@ HRR:
 persistent-mssql:
 
 {% include snippets/persistent/insert.md %}
+
+beam-mssql:
+
+{% include snippets/beam/insert.md %}
 
 ## Updating
 
@@ -102,6 +114,10 @@ persistent-mssql:
 
 {% include snippets/persistent/update.md %}
 
+beam-mssql:
+
+{% include snippets/beam/update.md %}
+
 ## Deleting
 
 mssql-simple:
@@ -120,6 +136,10 @@ persistent-mssql:
 
 {% include snippets/persistent/delete.md %}
 
+beam-mssql:
+
+{% include snippets/beam/delete.md %}
+
 ## Transactions
 
 mssql-simple:
@@ -134,6 +154,10 @@ persistent-mssql:
 
 {% include snippets/persistent/transaction.md %}
 
+beam-mssql:
+
+{% include snippets/beam/transaction.md %}
+
 ## Errors
 
 mssql-simple:
@@ -147,3 +171,5 @@ HDBC-mssql:
 persistent-mssql:
 
 {% include snippets/persistent/errors.md %}
+
+beam-mssql throws the `SqlError` of mssql-simple, as mssql-simple does.

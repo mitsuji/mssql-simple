@@ -1,7 +1,7 @@
 ---
 title: Microsoft Entra ID
 parent: 日本語
-nav_order: 6
+nav_order: 7
 ---
 
 # Microsoft Entra ID

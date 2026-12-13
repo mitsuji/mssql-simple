@@ -1,14 +1,14 @@
 ---
 title: サンプルアプリ（wp-like）
 parent: 日本語
-nav_order: 8
+nav_order: 9
 ---
 
 # サンプルアプリ：wp-like
 {: .no_toc }
 
 Haskell と SQL Server で書いた、WordPress 風の小さなブログです。公開サイトと管理画面があります。データベースへのアクセスを
-mssql-simple、HDBC-mssql、HRR、persistent-mssql の **4 通り**で書いていて、サーバーの起動時に一つを選びます。どれを選んでもアプリケーションは同じように動きます。
+mssql-simple、HDBC-mssql、HRR、persistent-mssql、beam-mssql の **5 通り**で書いていて、サーバーの起動時に一つを選びます。どれを選んでもアプリケーションは同じように動きます。
 [GitHub: mitsuji/haskell-mssql-wp-like](https://github.com/mitsuji/haskell-mssql-wp-like)
 {: .fs-5 .fw-300 }
 
@@ -23,9 +23,9 @@ mssql-simple、HDBC-mssql、HRR、persistent-mssql の **4 通り**で書いて�
 - Web サーバー（[Scotty](https://hackage.haskell.org/package/scotty)）のリクエストが共有する接続プール
 - リクエストごとに一つのトランザクションと、業務エラーから HTTP ステータスへの変換
 - 最小権限のログイン：Web 用のログインはストアドプロシージャの実行と読み取りしかできません。テーブルへの書き込みはプロシージャ経由だけで、テーブルに直接書くバックエンドは別のログインを使います
-- 4 つのバックエンドが同じ結果を返すことを確かめるテスト
+- 5 つのバックエンドが同じ結果を返すことを確かめるテスト
 
-## 4 つのバックエンド {#the-four-backends}
+## 5 つのバックエンド {#the-five-backends}
 
 | バックエンド | 読み取り | 書き込み |
 |---|---|---|
@@ -33,9 +33,10 @@ mssql-simple、HDBC-mssql、HRR、persistent-mssql の **4 通り**で書いて�
 | [HDBC-mssql](https://github.com/mitsuji/haskell-mssql-wp-like/tree/master/server/hdbc/src/WpLike/Backend) | `?` を使う SQL 文字列（`quickQuery'`）。行は `[SqlValue]` | ストアドプロシージャ（`EXEC ... @a = ?`） |
 | [HRR](https://github.com/mitsuji/haskell-mssql-wp-like/tree/master/server/hrr/src/WpLike/Backend) | 型付きの `Relation`：結合、集計、ウィンドウ関数、サブクエリ | テーブルへの `insertValue`、`update`、`delete` |
 | [persistent-mssql](https://github.com/mitsuji/haskell-mssql-wp-like/tree/master/server/persistent/src/WpLike/Backend) | エンティティ：`get`、`getMany`、`selectList`、`count`。集計は `rawSql` | テーブルへの `insert`、`update`、`updateWhere`、`delete`、`deleteWhere` |
+| [beam-mssql](https://github.com/mitsuji/haskell-mssql-wp-like/tree/master/server/beam/src/WpLike/Backend) | 型付きのクエリ：`related_` / `leftJoin_` による結合、`aggregate_`、`withWindow_` による `COUNT(*) OVER ()`、`exists_` | テーブルへの `insert`、`update`、`delete`。`OUTPUT INSERTED`（`runInsertReturningList`）で結果を受け取ります |
 
 API、認証、ルーティングは共通です（[`core`](https://github.com/mitsuji/haskell-mssql-wp-like/tree/master/server/core/src/WpLike)）。
-バックエンドはレコード `Repo`（データベースの操作ごとの関数）の値なので、4 つを関数単位で見比べられます。
+バックエンドはレコード `Repo`（データベースの操作ごとの関数）の値なので、5 つを関数単位で見比べられます。
 
 ## 読みどころ {#where-to-look}
 
@@ -46,6 +47,9 @@ API、認証、ルーティングは共通です（[`core`](https://github.com/m
   `HRR/Write.hs`（SQL Server 向けの `UPDATE` と `DELETE` の書き換え、`lastInsertId`）。
 - **既存のテーブルに persistent を使う**：`Persistent/Schema.hs` は、SQL スクリプトで作ったテーブルにエンティティを対応させています（マイグレーションなし）。
   `IDENTITY` のキーや `LIKE` のフィルタもあります。
+- **既存のテーブルに beam を使う**：`Beam/Schema.hs` は `setEntityName` / `modifyTableFields` でテーブル名と列名を指定しています。
+  `Beam.hs` にクエリがあります（`offset_` / `limit_` によるページング、ウィンドウ関数による件数、重複の確認に使う `exists_`）。
+  `WP_LIKE_BEAM_DEBUG=1` で各文を表示します。
 - **データベースの外の業務ルール**：テーブルに直接書くバックエンドは、ストアドプロシージャが SQL で確かめていることを Haskell（`core/WpLike/Rules.hs`）で確かめます。
   `server/test/rules.sh` がその二つを比べます。
 
@@ -86,7 +90,7 @@ SQLCMD_CONTAINER=mssql SQLCMDPASSWORD='<YourStrong@Passw0rd>' \
 ```bash
 cd ../server
 WP_LIKE_DB_PASSWORD='<web password>' ./run.sh mssql-simple       # または hdbc
-WP_LIKE_DB_PASSWORD='<writer password>' ./run.sh persistent      # または hrr
+WP_LIKE_DB_PASSWORD='<writer password>' ./run.sh persistent      # または hrr、beam
 ```
 
 `http://localhost:3000/`（ブログ）と `http://localhost:3000/admin`（管理画面。最初のユーザーは `admin` / `admin`）を開きます。

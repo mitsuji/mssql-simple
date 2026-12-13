@@ -57,6 +57,7 @@ CREATE TABLE dbo.customers (
                   , mssql-simple        >= 0.7.5 && < 0.8
                   -- or, for HDBC:        HDBC, HDBC-mssql >= 0.2 && < 0.3
                   -- or, for persistent:  persistent, persistent-mssql >= 0.1 && < 0.2
+                  -- or, for beam:        beam-core, beam-mssql >= 0.1 && < 0.2
                   -- for Entra ID:        mssql-simple-entra >= 0.1 && < 0.2
 ```
 
@@ -92,5 +93,6 @@ main = bracket (connectWith settings) close $ \conn -> do
 - [mssql-simple](mssql-simple)：パラメータ付きの SQL
 - [HDBC-mssql](hdbc-mssql)：HDBC と HRR
 - [persistent-mssql](persistent-mssql)：persistent
+- [beam-mssql](beam-mssql)：beam
 
 [ライブラリの比較](comparison)もあります。

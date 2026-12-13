@@ -1,7 +1,7 @@
 ---
 title: ms-tds
 parent: 日本語
-nav_order: 9
+nav_order: 10
 ---
 
 # ms-tds
