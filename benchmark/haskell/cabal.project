@@ -1,0 +1,5 @@
+-- The Haskell benchmarks, against the mssql-simple of this repository (and
+-- ms-tds, when it is checked out next to it). The libraries are built with
+-- the default optimization (-O1), as they are when installed from Hackage.
+packages: . ../..
+optional-packages: ../../../ms-tds/
