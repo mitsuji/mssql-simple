@@ -1,3 +1,4 @@
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -61,6 +62,14 @@ selectWork _ conn = do
     \acc (_ :: (Int32, Day, Text, Text, Text, Day)) -> return $! acc + 1
   unless (n == 300024) $ die "select: wrong number of rows"
 
+selectRawWork :: Int -> Connection -> IO ()
+selectRawWork _ conn = do
+  n <- queryMultiple conn "SELECT * FROM dbo.employees" [] $ \rs -> do
+    _ <- nextResultSet rs
+    let go !k = nextRow rs >>= maybe (return k) (\_ -> go (k + 1))
+    go (0 :: Int)
+  unless (n == 300024) $ die "select: wrong number of rows"
+
 insertWork :: Int -> Connection -> IO ()
 insertWork t conn = withTransaction conn $
   forM_ [0 .. insertRows - 1] $ \i -> do
@@ -105,6 +114,7 @@ main = do
   where
     benchmarks =
       [ ("select", selectWork)
+      , ("select-raw", selectRawWork)
       , ("insert", insertWork)
       , ("insert-tvp", insertTvpWork)
       , ("bulk", bulkWork) ]
