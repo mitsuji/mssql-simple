@@ -67,43 +67,50 @@ Median wall time in milliseconds over 10 runs, without TLS:
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 select | 172 | 299 | 330 | 375 | 988 |
-| FreeTDS (db-lib) select | 166 | 233 | 302 | 351 | 848 |
-| odbc (Haskell) select | 1945 | 2538 | 3309 | 3931 | 8939 |
-| mssql-simple select | 990 | 1151 | 1530 | 1808 | 5702 |
-| msodbcsql18 insert | 206 | 300 | 355 | 414 | 837 |
-| msodbcsql18 insert, prepared | 182 | 278 | 319 | 411 | 794 |
-| FreeTDS (db-lib) insert | 286 | 466 | 529 | 673 | 1110 |
-| odbc (Haskell) insert | 491 | 580 | 893 | 1180 | 2190 |
-| mssql-simple insert | 326 | 439 | 623 | 858 | 1483 |
-| msodbcsql18 insert, array of parameters | 15 | 25 | 29 | 40 | 115 |
-| mssql-simple insert, TVP | 30 | 55 | 66 | 78 | 168 |
-| FreeTDS (db-lib) bulk copy | 8 | 13 | 23 | 32 | 79 |
-| mssql-simple bulkInsert | 45 | 86 | 102 | 140 | 362 |
+| msodbcsql18 select | 198 | 329 | 522 | 547 | 1060 |
+| FreeTDS (db-lib) select | 181 | 345 | 471 | 513 | 955 |
+| odbc (Haskell) select | 2247 | 2847 | 3149 | 3465 | 9707 |
+| mssql-simple select | 314 | 500 | 768 | 889 | 2568 |
+| msodbcsql18 insert | 185 | 269 | 365 | 384 | 746 |
+| msodbcsql18 insert, prepared | 171 | 269 | 357 | 359 | 658 |
+| FreeTDS (db-lib) insert | 258 | 412 | 646 | 662 | 1190 |
+| odbc (Haskell) insert | 509 | 643 | 887 | 1155 | 2190 |
+| mssql-simple insert | 341 | 437 | 609 | 813 | 1352 |
+| msodbcsql18 insert, array of parameters | 15 | 30 | 42 | 51 | 134 |
+| mssql-simple insert, TVP | 35 | 55 | 70 | 88 | 188 |
+| FreeTDS (db-lib) bulk copy | 9 | 14 | 23 | 31 | 69 |
+| mssql-simple bulkInsert | 44 | 79 | 107 | 141 | 318 |
 
 With TLS (`BENCH_TLS=1`, the whole session encrypted):
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 select | 168 | 369 | 349 | 491 | 1190 |
-| FreeTDS (db-lib) select | 203 | 297 | 288 | 322 | 889 |
-| odbc (Haskell) select | 1922 | 2800 | 3220 | 3734 | 8852 |
-| mssql-simple select | 900 | 1141 | 1797 | 2526 | 7081 |
-| msodbcsql18 insert | 232 | 364 | 432 | 533 | 1022 |
-| FreeTDS (db-lib) insert | 271 | 469 | 525 | 676 | 1213 |
-| mssql-simple insert | 470 | 583 | 826 | 1051 | 1784 |
-| msodbcsql18 insert, array of parameters | 13 | 25 | 33 | 47 | 126 |
-| mssql-simple insert, TVP | 77 | 101 | 110 | 131 | 264 |
-| FreeTDS (db-lib) bulk copy | 9 | 15 | 25 | 32 | 67 |
-| mssql-simple bulkInsert | 89 | 108 | 134 | 164 | 381 |
+| msodbcsql18 select | 211 | 397 | 580 | 646 | 1403 |
+| FreeTDS (db-lib) select | 191 | 317 | 480 | 540 | 1049 |
+| odbc (Haskell) select | 2233 | 2863 | 3202 | 3675 | 9798 |
+| mssql-simple select | 778 | 883 | 1467 | 1901 | 4740 |
+| msodbcsql18 insert | 262 | 333 | 441 | 458 | 981 |
+| msodbcsql18 insert, prepared | 218 | 312 | 434 | 453 | 893 |
+| FreeTDS (db-lib) insert | 274 | 449 | 710 | 677 | 1175 |
+| odbc (Haskell) insert | 548 | 676 | 935 | 1250 | 2296 |
+| mssql-simple insert | 431 | 564 | 802 | 1020 | 1693 |
+| msodbcsql18 insert, array of parameters | 16 | 29 | 44 | 57 | 126 |
+| mssql-simple insert, TVP | 82 | 100 | 110 | 134 | 240 |
+| FreeTDS (db-lib) bulk copy | 9 | 15 | 21 | 31 | 71 |
+| mssql-simple bulkInsert | 91 | 97 | 125 | 155 | 350 |
 
 SQL Server 2022 (16.0.4325.4, Developer Edition) in a container on the same
 machine as the clients: 4 vCPUs (Intel Xeon @ 2.30GHz), so the server and the
 clients share the CPUs and the figures for several threads are those of the
 whole machine. msodbcsql18 18.7.2.1, FreeTDS 1.3.17, unixODBC 2.3.12, GHC
-9.4.7 with `+RTS -N4`, mssql-simple 0.7.6.0 (ms-tds 0.5.2.0), odbc 0.3.0,
+9.4.7 with `+RTS -N4`, mssql-simple 0.7.6.1 (ms-tds 0.5.3.0), odbc 0.3.0,
 tls 1.6.0. December 2026.
 
 The server allows TLS 1.2 only. With TLS 1.3 allowed as well, FreeTDS and
 msodbcsql18 chose TLS 1.3 for a TDS 7.4 connection and their logins did not
 complete (mssql-simple uses TLS 1.2 there).
+
+mssql-simple 0.7.6.0 with ms-tds 0.5.2.0 took 990 ms (without TLS) and 900 ms
+(with TLS) for the select with one thread; ms-tds 0.5.3.0 decodes the rows
+faster, and mssql-simple 0.7.6.1 converts them faster. The other benchmarks
+did not change.
