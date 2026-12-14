@@ -38,7 +38,7 @@ import Data.UUID.Types (UUID)
 import Data.Word (Word8)
 import GHC.Generics
 import Language.Haskell.TH
-import System.IO.Unsafe (unsafePerformIO)
+import System.IO.Unsafe (unsafeDupablePerformIO)
 
 import Database.Tds.Message
 import Database.MSSQLServer.Query.Only
@@ -66,7 +66,7 @@ class FromField a where
 -- | 'fromField' for a type with a 'Data' instance (non-NULL values).
 dataField :: Data a => TypeInfo -> RawBytes -> Either String a
 dataField _ Nothing = Left "unexpected NULL (use Maybe)"
-dataField ti rb = unsafePerformIO $ do
+dataField ti rb = unsafeDupablePerformIO $ do
   r <- try (evaluate (fromRawBytes ti rb))
   return $ case r of
     Right x -> Right x
