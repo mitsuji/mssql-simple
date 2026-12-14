@@ -68,6 +68,9 @@ versions of the libraries.
 - **Streaming**: large results are processed row by row; requests can be
   cancelled by timeouts and asynchronous exceptions, and the connection stays
   usable.
+- **Performance**: reads 300,000 rows in about 1.6 times the time of the C
+  clients, and writes many rows at once with table-valued parameters and bulk
+  load. See [Performance](performance).
 - Tested with SQL Server 2017, 2019, 2022 and Azure SQL Database; GHC 9.2 or later.
 
 ## Sample applications
