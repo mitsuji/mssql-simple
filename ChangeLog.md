@@ -1,5 +1,14 @@
 # Changelog for mssql-simple
 
+## 0.7.6.1
+
+- Faster conversion of rows (`query`, `fold`, `FromRow`): the conversion of
+  a column no longer goes through `unsafePerformIO` (its protection against
+  duplicated evaluation is not needed for a pure conversion), which was
+  most of its cost. With ms-tds 0.5.3, which decodes the values faster,
+  reading 300,024 rows of 6 columns went from about 990 ms to about 410 ms
+  (see `benchmark/`).
+
 ## 0.7.6.0
 
 - Bulk load: `bulkInsert` / `bulkInsertWith` insert rows (`ToRow`, as for
