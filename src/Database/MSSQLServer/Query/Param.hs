@@ -141,7 +141,7 @@ instance HasResolution a => ToParam (Fixed a) where
 instance ToParam T.Text where
   toParamValue t = let bs = TE.encodeUtf16LE t
                        ti = TINVarChar (if B.length bs <= 8000 then 8000 else 0xffff) noCollation
-                   in ParamValue ti (Just (LB.fromStrict bs))
+                   in ParamValue ti (Just bs)
   nullParamValue _ = null' (TINVarChar 8000 noCollation)
 
 instance ToParam LT.Text where
@@ -154,7 +154,7 @@ instance {-# OVERLAPPING #-} ToParam String where
 
 -- | varbinary(8000) up to 8000 bytes, varbinary(max) above.
 instance ToParam B.ByteString where
-  toParamValue bs = ParamValue (TIBigVarBinary (if B.length bs <= 8000 then 8000 else 0xffff)) (Just (LB.fromStrict bs))
+  toParamValue bs = ParamValue (TIBigVarBinary (if B.length bs <= 8000 then 8000 else 0xffff)) (Just bs)
   nullParamValue _ = null' (TIBigVarBinary 8000)
 
 instance ToParam LB.ByteString where
@@ -162,7 +162,7 @@ instance ToParam LB.ByteString where
   nullParamValue _ = nullParamValue (Proxy :: Proxy B.ByteString)
 
 instance ToParam Varchar where
-  toParamValue (Varchar bs) = ParamValue (TIBigVarChar (if B.length bs <= 8000 then 8000 else 0xffff) noCollation) (Just (LB.fromStrict bs))
+  toParamValue (Varchar bs) = ParamValue (TIBigVarChar (if B.length bs <= 8000 then 8000 else 0xffff) noCollation) (Just bs)
   nullParamValue _ = null' (TIBigVarChar 8000 noCollation)
 
 instance ToParam Day where

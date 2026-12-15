@@ -21,7 +21,7 @@ conv target source x = convertValue target source (toRawBytes source x)
 
 -- a decimal value of a scale: the sign byte and 4 bytes (precision <= 9)
 dec :: Integer -> RawBytes
-dec i = Just $ LB.pack $ (if i < 0 then 0 else 1) : [ fromIntegral (abs i `div` (256 ^ k)) | k <- [0 .. 3 :: Int] ]
+dec i = Just $ B.pack $ (if i < 0 then 0 else 1) : [ fromIntegral (abs i `div` (256 ^ k)) | k <- [0 .. 3 :: Int] ]
 
 failsWith :: Either String RawBytes -> String -> Expectation
 failsWith r s = case r of
@@ -100,9 +100,9 @@ spec = do
         convertValue (TIDecimalN 9 2) (TIDecimalN 9 3) (dec 1004) `shouldBe` Right (dec 100)
         convertValue (TIDecimalN 9 2) (TIDecimalN 9 3) (dec (-1005)) `shouldBe` Right (dec (-101))
       it "uses the length of the precision" $ do
-        conv (TIDecimalN 19 0) TIIntN8 (1 :: Integer) `shouldBe` Right (Just (LB.pack (1 : 1 : replicate 7 0)))
-        conv (TINumericN 28 0) TIIntN8 (1 :: Integer) `shouldBe` Right (Just (LB.pack (1 : 1 : replicate 11 0)))
-        conv (TIDecimalN 38 0) TIIntN8 (1 :: Integer) `shouldBe` Right (Just (LB.pack (1 : 1 : replicate 15 0)))
+        conv (TIDecimalN 19 0) TIIntN8 (1 :: Integer) `shouldBe` Right (Just (B.pack (1 : 1 : replicate 7 0)))
+        conv (TINumericN 28 0) TIIntN8 (1 :: Integer) `shouldBe` Right (Just (B.pack (1 : 1 : replicate 11 0)))
+        conv (TIDecimalN 38 0) TIIntN8 (1 :: Integer) `shouldBe` Right (Just (B.pack (1 : 1 : replicate 15 0)))
       it "checks the precision" $ do
         conv (TIDecimalN 3 1) TIIntN8 (99 :: Integer) `shouldBe` Right (dec 990)
         conv (TIDecimalN 3 1) TIIntN8 (100 :: Integer) `failsWith` "out of the range"
@@ -116,9 +116,9 @@ spec = do
         conv (TINVarChar 0xffff latin1) (TINVarChar 0xffff latin1) (T.replicate 5000 "a") `shouldSatisfy` either (const False) (const True)
         conv (TINText 0x7ffffffe latin1) (TINVarChar 0xffff latin1) (T.replicate 5000 "a") `shouldSatisfy` either (const False) (const True)
       it "varchar / char / text: encoded in the code page of the collation of the column" $ do
-        conv (TIBigVarChar 10 japanese) (TINVarChar 0xffff latin1) ("日本" :: T.Text) `shouldBe` Right (Just (LB.pack [0x93,0xfa,0x96,0x7b]))
-        conv (TIBigVarChar 10 latin1) (TINVarChar 0xffff latin1) ("caf\xe9" :: T.Text) `shouldBe` Right (Just (LB.pack [0x63,0x61,0x66,0xe9]))
-        conv (TIText 0x7fffffff japanese) (TINVarChar 0xffff latin1) ("日本" :: T.Text) `shouldBe` Right (Just (LB.pack [0x93,0xfa,0x96,0x7b]))
+        conv (TIBigVarChar 10 japanese) (TINVarChar 0xffff latin1) ("日本" :: T.Text) `shouldBe` Right (Just (B.pack [0x93,0xfa,0x96,0x7b]))
+        conv (TIBigVarChar 10 latin1) (TINVarChar 0xffff latin1) ("caf\xe9" :: T.Text) `shouldBe` Right (Just (B.pack [0x63,0x61,0x66,0xe9]))
+        conv (TIText 0x7fffffff japanese) (TINVarChar 0xffff latin1) ("日本" :: T.Text) `shouldBe` Right (Just (B.pack [0x93,0xfa,0x96,0x7b]))
       it "varchar / char: fails on a character the code page does not have" $ do
         conv (TIBigVarChar 10 latin1) (TINVarChar 0xffff latin1) ("日本" :: T.Text) `failsWith` "code page"
         conv (TIBigChar 3 latin1) (TINVarChar 0xffff latin1) ("\x1F600" :: T.Text) `failsWith` "code page"
@@ -130,12 +130,12 @@ spec = do
 
     describe "binary" $ do
       it "checks the length" $ do
-        conv (TIBigBinary 2) (TIBigVarBinary 0xffff) (B.pack [1,2]) `shouldBe` Right (Just (LB.pack [1,2]))
+        conv (TIBigBinary 2) (TIBigVarBinary 0xffff) (B.pack [1,2]) `shouldBe` Right (Just (B.pack [1,2]))
         conv (TIBigBinary 2) (TIBigVarBinary 0xffff) (B.pack [1,2,3]) `failsWith` "too long"
         conv (TIBigVarBinary 2) (TIBigVarBinary 0xffff) (B.pack [1,2,3]) `failsWith` "too long"
       it "takes any length for varbinary(max) and image" $ do
-        conv (TIBigVarBinary 0xffff) (TIBigVarBinary 0xffff) (B.replicate 10000 1) `shouldBe` Right (Just (LB.replicate 10000 1))
-        conv (TIImage 0x7fffffff) (TIBigVarBinary 0xffff) (B.replicate 10000 1) `shouldBe` Right (Just (LB.replicate 10000 1))
+        conv (TIBigVarBinary 0xffff) (TIBigVarBinary 0xffff) (B.replicate 10000 1) `shouldBe` Right (Just (B.replicate 10000 1))
+        conv (TIImage 0x7fffffff) (TIBigVarBinary 0xffff) (B.replicate 10000 1) `shouldBe` Right (Just (B.replicate 10000 1))
       it "does not take a string" $
         conv (TIBigVarBinary 10) (TINVarChar 0xffff latin1) ("a" :: T.Text) `failsWith` "cannot be stored"
 

@@ -42,6 +42,6 @@ spec = do
     map sqlTypeName (types (executeSqlRequest (T.replicate 4001 " ") ["@a" =: (1 :: Int)])) `shouldBe` ["nvarchar(max)", "nvarchar(4000)", "bigint"]
   it "rejects an Integer out of the range of bigint" $ do
     let Param _ _ (ParamValue _ rb) = "@a" =: (2 ^ (63 :: Int) :: Integer)
-    evaluate (maybe 0 LB.length rb) `shouldThrow` anyErrorCall
+    evaluate (maybe 0 B.length rb) `shouldThrow` anyErrorCall
     let Param _ _ (ParamValue _ rb') = "@a" =: (2 ^ (63 :: Int) - 1 :: Integer)
-    fmap LB.length rb' `shouldBe` Just 8
+    fmap B.length rb' `shouldBe` Just 8

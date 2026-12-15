@@ -203,6 +203,30 @@ spec = do
       e <- conversionError (runRowParser fromRow [paramColumn "name" ("x" :: T.Text)] :: IO (Only Int))
       (convColumn e, convColumnName e, convHaskellType e) `shouldBe` (1, "name", "Int")
       convMessage e `shouldNotBe` ""
+    it "says why a value of another type is not convertible" $ do
+      e <- conversionError (runRowParser fromRow [paramColumn "n" (1.5 :: Double)] :: IO (Only Int))
+      convMessage e `shouldContain` "not convertible"
+      e' <- conversionError (runRowParser fromRow [paramColumn "i" (1 :: Int)] :: IO (Only T.Text))
+      convMessage e' `shouldContain` "not convertible"
+    it "invalid UTF-16 in nvarchar, also into Maybe" $ do
+      let bad = Column (MetaColumnData 0 0x0009 (TINVarChar 10 col) Nothing "s") (Just (B.pack [0x3d, 0xd8]))
+      e <- conversionError (runRowParser fromRow [bad] :: IO (Only T.Text))
+      (convColumnName e, convHaskellType e) `shouldBe` ("s", "Text")
+      convMessage e `shouldContain` "UTF-16"
+      e' <- conversionError (runRowParser fromRow [bad] :: IO (Only (Maybe T.Text)))
+      convMessage e' `shouldContain` "UTF-16"
+    it "a value of a wrong length" $ do
+      let short = Column (MetaColumnData 0 0x0009 TIIntN4 Nothing "i") (Just (B.pack [1, 2]))
+      e <- conversionError (runRowParser fromRow [short] :: IO (Only Int))
+      (convColumn e, convHaskellType e) `shouldBe` (1, "Int")
+      e' <- conversionError (runRowParser fromRow [Column (MetaColumnData 0 0x0009 TIDate Nothing "d") (Just (B.pack [1]))] :: IO (Only Day))
+      convHaskellType e' `shouldBe` "Day"
+    it "types without a conversion of their own (LocalTime, decimal, uuid)" $ do
+      e <- conversionError (runRowParser fromRow [paramColumn "i" (1 :: Int)] :: IO (Only LocalTime))
+      convMessage e `shouldContain` "not convertible"
+      _ <- conversionError (runRowParser fromRow [paramColumn "t" ("x" :: T.Text)] :: IO (Only (Fixed E2)))
+      _ <- conversionError (runRowParser fromRow [nullColumn TIGUID "u"] :: IO (Only UUID.UUID))
+      return ()
     it "fewer columns than fields" $ do
       e <- conversionError (runRowParser fromRow [paramColumn "a" (1 :: Int)] :: IO (Int, Int))
       (convColumn e, convMessage e) `shouldBe` (2, "the row has fewer columns than expected")

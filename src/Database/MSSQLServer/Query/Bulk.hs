@@ -83,7 +83,7 @@ data Value = VNull
            | VText !T.Text
            | VVarchar !B.ByteString -- ^ bytes in the database's code page ('Database.MSSQLServer.Query.Varchar')
            | VBytes !B.ByteString
-           | VGuid !LB.ByteString
+           | VGuid !B.ByteString
            | VDay !Day
            | VTime !TimeOfDay
            | VLocal !LocalTime
@@ -104,10 +104,10 @@ decodeValue ti rb@(Just bs) = case ti of
   TINVarChar _ _ -> Right $ VText (fromRawBytes ti rb)
   TINChar _ _ -> Right $ VText (fromRawBytes ti rb)
   TINText _ _ -> Right $ VText (fromRawBytes ti rb)
-  TIBigVarChar _ _ -> Right $ VVarchar (LB.toStrict bs)
-  TIBigChar _ _ -> Right $ VVarchar (LB.toStrict bs)
-  TIBigVarBinary _ -> Right $ VBytes (LB.toStrict bs)
-  TIBigBinary _ -> Right $ VBytes (LB.toStrict bs)
+  TIBigVarChar _ _ -> Right $ VVarchar bs
+  TIBigChar _ _ -> Right $ VVarchar bs
+  TIBigVarBinary _ -> Right $ VBytes bs
+  TIBigBinary _ -> Right $ VBytes bs
   TIDate -> Right $ VDay (fromRawBytes ti rb)
   TITime _ -> Right $ VTime (fromRawBytes ti rb)
   TIDateTime2 _ -> Right $ VLocal (fromRawBytes ti rb)
@@ -201,13 +201,13 @@ encodeValue ti v = case ti of
       let scaled = roundHalfAway (r * 10 ^ s)
       if abs scaled >= 10 ^ p
         then Left (outOfRange (fromRational r :: Double))
-        else Right $ Just $ LB.pack $ (if scaled < 0 then 0 else 1) : integerBytes (decimalLength p) (abs scaled)
+        else Right $ Just $ B.pack $ (if scaled < 0 then 0 else 1) : integerBytes (decimalLength p) (abs scaled)
 
     -- the length in bytes; 0xffff: (max)
     utf16 n t = let bs = TE.encodeUtf16LE t
                 in if n /= 0xffff && B.length bs > fromIntegral n
                      then Left $ "a string of " <> show (T.length t) <> " characters is too long for a column of type " <> show ti
-                     else Right (Just (LB.fromStrict bs))
+                     else Right (Just bs)
 
     varchar n c = case v of
       VVarchar bs -> fits n bs
@@ -221,7 +221,7 @@ encodeValue ti v = case ti of
       _ -> mismatch
 
     fits n bs | n /= 0xffff && B.length bs > fromIntegral n = Left $ "a value of " <> show (B.length bs) <> " bytes is too long for a column of type " <> show ti
-              | otherwise = Right (Just (LB.fromStrict bs))
+              | otherwise = Right (Just bs)
 
 valueName :: Value -> String
 valueName v = case v of
@@ -282,12 +282,12 @@ isFixed ti = case ti of
 
 -- | A decimal value: the sign byte (1: positive) and the magnitude, little
 -- endian.
-decimalValue :: Word8 -> LB.ByteString -> Rational
-decimalValue s bs = case LB.uncons bs of
+decimalValue :: Word8 -> B.ByteString -> Rational
+decimalValue s bs = case B.uncons bs of
   Just (sign, mag) -> (if sign == 0 then negate else id) (le mag % 10 ^ s)
   Nothing -> 0
   where
-    le = LB.foldr (\b acc -> acc `shiftL` 8 .|. fromIntegral b) 0
+    le = B.foldr (\b acc -> acc `shiftL` 8 .|. fromIntegral b) 0
 
 decimalLength :: Word8 -> Int
 decimalLength p | p <= 9 = 4

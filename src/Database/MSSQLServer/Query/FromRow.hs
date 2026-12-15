@@ -23,7 +23,7 @@ module Database.MSSQLServer.Query.FromRow ( FromRow (..)
                                           , runRowParser
                                           ) where
 
-import Control.Exception (Exception, ErrorCall(..), SomeException, evaluate, throwIO, try, fromException)
+import Control.Exception (Exception, throwIO)
 import Control.Monad (forM, unless)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
@@ -38,7 +38,6 @@ import Data.UUID.Types (UUID)
 import Data.Word (Word8)
 import GHC.Generics
 import Language.Haskell.TH
-import System.IO.Unsafe (unsafeDupablePerformIO)
 
 import Database.Tds.Message
 import Database.MSSQLServer.Query.Only
@@ -66,14 +65,7 @@ class FromField a where
 -- | 'fromField' for a type with a 'Data' instance (non-NULL values).
 dataField :: Data a => TypeInfo -> RawBytes -> Either String a
 dataField _ Nothing = Left "unexpected NULL (use Maybe)"
-dataField ti rb = unsafeDupablePerformIO $ do
-  r <- try (evaluate (fromRawBytes ti rb))
-  return $ case r of
-    Right x -> Right x
-    Left (e :: SomeException) -> Left $ case fromException e of
-      Just (ErrorCallWithLocation m _) -> m
-      Nothing -> show e
-{-# NOINLINE dataField #-}
+dataField ti rb = fromRawBytesEither ti rb
 
 instance FromField a => FromField (Maybe a) where
   fromField _ Nothing = Right Nothing
@@ -115,18 +107,22 @@ instance Functor RowParser where
   fmap f (RowParser p) = RowParser $ \all' st -> do
     (a, st') <- p all' st
     return (f a, st')
+  {-# INLINE fmap #-}
 
 instance Applicative RowParser where
   pure a = RowParser $ \_ st -> return (a, st)
+  {-# INLINE pure #-}
   RowParser pf <*> RowParser pa = RowParser $ \all' st -> do
     (f, st') <- pf all' st
     (a, st'') <- pa all' st'
     return (f a, st'')
+  {-# INLINE (<*>) #-}
 
 instance Monad RowParser where
   RowParser p >>= k = RowParser $ \all' st -> do
     (a, st') <- p all' st
     unRowParser (k a) all' st'
+  {-# INLINE (>>=) #-}
 
 -- | The next column.
 field :: forall a. (FromField a, Typeable a) => RowParser a
@@ -135,6 +131,7 @@ field = RowParser $ \_ (PState i cs named) -> case cs of
   c : rest -> do
     a <- convert (i + 1) c
     return (a, PState (i + 1) rest named)
+{-# INLINE field #-}
 
 -- | The column of this name (case-insensitive; the first one when several
 -- columns have it, e.g. of a JOIN). It does not move the position of

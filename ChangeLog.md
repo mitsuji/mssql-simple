@@ -1,5 +1,34 @@
 # Changelog for mssql-simple
 
+## 0.8.0.0
+
+Faster conversion of rows, with ms-tds 0.6. This version changes the API
+(see "Migration").
+
+- Requires ms-tds 0.6: `RawBytes` (the values of `FromField`, `Column`,
+  `nextRow`, `ParamValue` ...) is `Maybe Data.ByteString.ByteString`
+  (strict) instead of a lazy `ByteString`.
+- The conversion of the columns of `Data` types (`Int`, `Text`, `Double`,
+  `Day`, `ByteString` ...) uses `fromRawBytesEither` of ms-tds: no
+  exception is thrown and caught for each value. A value that is not
+  convertible is still a `ConversionError`, with the reason of ms-tds
+  (for example "invalid UTF-16" for an `nvarchar` value that is not valid
+  UTF-16; before, the message of the exception of `text`).
+- `RowParser`: its instances and `field` are inlined, and the columns of a
+  row are joined with their metadata in one pass.
+
+Reading 300,024 rows of 6 columns with one thread went from 314 ms to 253 ms
+without TLS, and from 778 ms to 631 ms with the whole session encrypted
+(see `benchmark/`).
+
+### Migration
+
+- A `FromField` instance of your own: its `RawBytes` is a strict
+  `ByteString` (`LB.fromStrict` where a lazy one is wanted).
+- `ToParam` / `ParamValue` / raw results (`nextRow`, `Column`): the same.
+- Code that uses only `query`, `execute`, `FromRow`, `ToRow`, ... with the
+  instances of this package needs no change.
+
 ## 0.7.6.1
 
 - Faster conversion of rows (`query`, `fold`, `FromRow`): the conversion of

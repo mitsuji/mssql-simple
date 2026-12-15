@@ -82,6 +82,9 @@ nrow i t = tokRow [(int4, toRawBytes int4 i), (nvarchar, toRawBytes nvarchar t)]
 done :: Int -> LB.ByteString
 done = tokDone 0x10 0xc1
 
+nrow' :: T.Text -> LB.ByteString
+nrow' t = tokRow [(nvarchar, toRawBytes nvarchar t)]
+
 doneMore' :: Int -> LB.ByteString
 doneMore' = tokDone 0x11 0xc1
 
@@ -181,6 +184,23 @@ spec = do
           count `shouldBe` n
           -- about 70 MB with the tokens of every packet kept
           (maxLive - base) `shouldSatisfy` (< 8 * 1024 * 1024)
+
+  describe "conversion of the rows" $ do
+    it "throws ConversionError for a value that is not convertible; the connection stays usable" $ do
+      let h (Batch "bad") = [cols [(nvarchar, "s")], nrow' "ok", tokRow [(nvarchar, Just (B.pack [0x3d, 0xd8]))], done 2]
+          h _ = [cols [(int4, "")], irow [1], done 1]
+      withQueryServer h $ \_ conn -> do
+        r <- try (query_ conn "bad" :: IO [Only T.Text])
+        case r of
+          Left (e :: ConversionError) -> (convColumnName e, convMessage e) `shouldSatisfy` (\(n, m) -> n == "s" && "UTF-16" `elem` words m)
+          Right v -> expectationFailure (show v)
+        query_ conn "next" >>= (`shouldBe` [1 :: Int]) . map fromOnly
+    it "reads many rows of several types (fold)" $
+      withQueryServer (const ([cols [(int4, "id"), (nvarchar, "name")]] <> [ nrow i (T.pack (show i)) | i <- [1 .. 1000] ] <> [done 1000])) $ \_ conn -> do
+        n <- fold_ conn "SELECT" (0 :: Int) $ \acc (Customer i t) -> do
+          unless (t == T.pack (show i)) $ throwIO (userError "wrong row")
+          return $! acc + i
+        n `shouldBe` sum [1 .. 1000]
 
   describe "queryMultiple" $ do
     let resp = const [ cols [(int4, "")], irow [1], doneMore' 1
