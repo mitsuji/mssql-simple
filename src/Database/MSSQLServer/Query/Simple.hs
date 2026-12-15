@@ -192,7 +192,7 @@ foldRows rs mcds = go
         Nothing -> return acc
         Just t -> case t of
           TSRow rcds -> do
-            r <- runRowParser fromRow (zipWith Column mcds (map rawBytes rcds))
+            r <- runRowParser fromRow (zipWith (\m c -> Column m (rawBytes c)) mcds rcds)
             acc' <- f acc r
             go acc' f
           TSDone _ -> return acc

@@ -108,18 +108,22 @@ instance Functor RowParser where
   fmap f (RowParser p) = RowParser $ \all' st -> do
     (a, st') <- p all' st
     return (f a, st')
+  {-# INLINE fmap #-}
 
 instance Applicative RowParser where
   pure a = RowParser $ \_ st -> return (a, st)
+  {-# INLINE pure #-}
   RowParser pf <*> RowParser pa = RowParser $ \all' st -> do
     (f, st') <- pf all' st
     (a, st'') <- pa all' st'
     return (f a, st'')
+  {-# INLINE (<*>) #-}
 
 instance Monad RowParser where
   RowParser p >>= k = RowParser $ \all' st -> do
     (a, st') <- p all' st
     unRowParser (k a) all' st'
+  {-# INLINE (>>=) #-}
 
 -- | The next column.
 field :: forall a. (FromField a, Typeable a) => RowParser a
@@ -128,6 +132,7 @@ field = RowParser $ \_ (PState i cs named) -> case cs of
   c : rest -> do
     a <- convert (i + 1) c
     return (a, PState (i + 1) rest named)
+{-# INLINE field #-}
 
 -- | The column of this name (case-insensitive; the first one when several
 -- columns have it, e.g. of a JOIN). It does not move the position of
