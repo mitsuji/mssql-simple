@@ -17,8 +17,9 @@ Faster conversion of rows, with ms-tds 0.6. This version changes the API
 - `RowParser`: its instances and `field` are inlined, and the columns of a
   row are joined with their metadata in one pass.
 
-Reading 300,024 rows of 6 columns went from about 340 ms to about 210 ms
-(`query`, against SQL Server on the same machine; see `benchmark/`).
+Reading 300,024 rows of 6 columns with one thread went from 314 ms to 253 ms
+without TLS, and from 778 ms to 631 ms with the whole session encrypted
+(see `benchmark/`).
 
 ### Migration
 
