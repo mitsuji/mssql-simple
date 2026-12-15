@@ -54,12 +54,12 @@ mssql-simple を、SQL Server の C のクライアントと Haskell の odbc �
 
 | スレッド数 | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 | 176 | 200 | 324 | 334 | 913 |
-| FreeTDS | 154 | 234 | 326 | 421 | 1023 |
-| odbc（Haskell） | 2130 | 3332 | 3169 | 3447 | 9746 |
-| mssql-simple | 253 | 420 | 622 | 762 | 2676 |
+| msodbcsql18 | 167 | 244 | 306 | 443 | 959 |
+| FreeTDS | 179 | 262 | 308 | 406 | 911 |
+| odbc（Haskell） | 2011 | 2329 | 3247 | 3392 | 9451 |
+| mssql-simple | 311 | 360 | 657 | 742 | 2066 |
 
-1 スレッドでは、mssql-simple は C のクライアントの約 1.4〜1.6 倍の時間がかかり、odbc パッケージよりは約 8 倍速く読み込みます。
+1 スレッドでは、mssql-simple は C のクライアントの約 1.7〜1.9 倍の時間がかかり、odbc パッケージよりは約 6.5 倍速く読み込みます。
 
 ## 書き込み {#writing}
 
@@ -67,23 +67,23 @@ mssql-simple を、SQL Server の C のクライアントと Haskell の odbc �
 
 | スレッド数 | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 | 228 | 294 | 350 | 420 | 831 |
-| msodbcsql18, prepared | 202 | 249 | 330 | 387 | 772 |
-| FreeTDS | 303 | 383 | 483 | 508 | 1224 |
-| odbc（Haskell） | 555 | 666 | 932 | 1301 | 2219 |
-| mssql-simple | 352 | 480 | 715 | 861 | 1556 |
+| msodbcsql18 | 222 | 256 | 369 | 414 | 786 |
+| msodbcsql18, prepared | 213 | 238 | 343 | 386 | 757 |
+| FreeTDS | 315 | 380 | 501 | 663 | 1182 |
+| odbc（Haskell） | 592 | 573 | 1068 | 1296 | 2122 |
+| mssql-simple | 396 | 390 | 670 | 803 | 1348 |
 
 1000 行をまとめて：
 
 | スレッド数 | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18, array of parameters | 15 | 22 | 37 | 55 | 130 |
-| FreeTDS, bulk copy | 9 | 18 | 29 | 40 | 87 |
-| mssql-simple, TVP | 40 | 69 | 78 | 122 | 282 |
-| mssql-simple, bulkInsert | 61 | 110 | 134 | 174 | 366 |
+| msodbcsql18, array of parameters | 14 | 24 | 39 | 52 | 113 |
+| FreeTDS, bulk copy | 8 | 13 | 22 | 27 | 73 |
+| mssql-simple, TVP | 41 | 54 | 74 | 82 | 185 |
+| mssql-simple, bulkInsert | 50 | 78 | 110 | 136 | 296 |
 
 1 行ずつ書き込むと、時間の大半はサーバーとの往復にかかります。多くの行を書き込むときは、まとめて送ってください。
-表値パラメータか `bulkInsert` を使うと、mssql-simple は 1000 行を `execute` で 1 行ずつ書き込むより 6〜9 倍速く書き込みます。
+表値パラメータか `bulkInsert` を使うと、mssql-simple は 1000 行を `execute` で 1 行ずつ書き込むより 8〜10 倍速く書き込みます。
 
 ## TLS を使う場合 {#with-tls}
 
@@ -91,12 +91,10 @@ mssql-simple を、SQL Server の C のクライアントと Haskell の odbc �
 
 | ベンチマーク | ログインだけ | セッション全体 |
 |---|---:|---:|
-| select | 253 | 631 |
-| insert | 352 | 771 |
-| insert, TVP | 40 | 81 |
-| bulkInsert | 61 | 95 |
-
-このマシンでは、書き込みの数値は計測ごとにばらつきます。セッション全体を暗号化した insert は、同じプログラムの 2 回の計測で 470 ms と 771 ms でした。
+| select | 311 | 623 |
+| insert | 396 | 413 |
+| insert, TVP | 41 | 76 |
+| bulkInsert | 50 | 68 |
 
 ## 計測した環境 {#environment}
 
@@ -104,5 +102,6 @@ SQL Server 2022（16.0.4325.4、Developer Edition）を、クライアントと�
 4 vCPU（Intel Xeon @ 2.30GHz）をサーバーとクライアントで分け合っているので、複数スレッドの数値はマシン全体の性能を表します。
 mssql-simple 0.8.0.0、ms-tds 0.6.0.0、tls 1.6.0、GHC 9.4.7（`+RTS -N4`）、
 msodbcsql18 18.7.2.1、unixODBC 2.3.12、FreeTDS 1.3.17、odbc 0.3.0。2026 年 12 月に計測しました。
+各プログラムは順番に交互に実行しているので、同じ表の中の数値は比べられます。マシンの負荷によって、計測した日ごとに数値が 30% 以上変わることがあります。
 
 サーバーは TLS 1.2 だけを許可しています。TLS 1.3 も許可すると、FreeTDS と msodbcsql18 は TDS 7.4 の接続に TLS 1.3 を選び、ログインが終わりませんでした。

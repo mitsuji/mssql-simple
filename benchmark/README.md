@@ -69,37 +69,37 @@ Median wall time in milliseconds over 10 runs, without TLS:
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 select | 176 | 200 | 324 | 334 | 913 |
-| FreeTDS (db-lib) select | 154 | 234 | 326 | 421 | 1023 |
-| odbc (Haskell) select | 2130 | 3332 | 3169 | 3447 | 9746 |
-| mssql-simple select | 253 | 420 | 622 | 762 | 2676 |
-| msodbcsql18 insert | 228 | 294 | 350 | 420 | 831 |
-| msodbcsql18 insert, prepared | 202 | 249 | 330 | 387 | 772 |
-| FreeTDS (db-lib) insert | 303 | 383 | 483 | 508 | 1224 |
-| odbc (Haskell) insert | 555 | 666 | 932 | 1301 | 2219 |
-| mssql-simple insert | 352 | 480 | 715 | 861 | 1556 |
-| msodbcsql18 insert, array of parameters | 15 | 22 | 37 | 55 | 130 |
-| mssql-simple insert, TVP | 40 | 69 | 78 | 122 | 282 |
-| FreeTDS (db-lib) bulk copy | 9 | 18 | 29 | 40 | 87 |
-| mssql-simple bulkInsert | 61 | 110 | 134 | 174 | 366 |
+| msodbcsql18 select | 167 | 244 | 306 | 443 | 959 |
+| FreeTDS (db-lib) select | 179 | 262 | 308 | 406 | 911 |
+| odbc (Haskell) select | 2011 | 2329 | 3247 | 3392 | 9451 |
+| mssql-simple select | 311 | 360 | 657 | 742 | 2066 |
+| msodbcsql18 insert | 222 | 256 | 369 | 414 | 786 |
+| msodbcsql18 insert, prepared | 213 | 238 | 343 | 386 | 757 |
+| FreeTDS (db-lib) insert | 315 | 380 | 501 | 663 | 1182 |
+| odbc (Haskell) insert | 592 | 573 | 1068 | 1296 | 2122 |
+| mssql-simple insert | 396 | 390 | 670 | 803 | 1348 |
+| msodbcsql18 insert, array of parameters | 14 | 24 | 39 | 52 | 113 |
+| mssql-simple insert, TVP | 41 | 54 | 74 | 82 | 185 |
+| FreeTDS (db-lib) bulk copy | 8 | 13 | 22 | 27 | 73 |
+| mssql-simple bulkInsert | 50 | 78 | 110 | 136 | 296 |
 
 With TLS (`BENCH_TLS=1`, the whole session encrypted):
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 select | 209 | 246 | 436 | 395 | 1051 |
-| FreeTDS (db-lib) select | 144 | 211 | 332 | 413 | 960 |
-| odbc (Haskell) select | 1926 | 2841 | 3353 | 3838 | 9625 |
-| mssql-simple select | 631 | 729 | 1120 | 1609 | 4131 |
-| msodbcsql18 insert | 243 | 325 | 413 | 614 | 1026 |
-| msodbcsql18 insert, prepared | 235 | 301 | 391 | 445 | 919 |
-| FreeTDS (db-lib) insert | 305 | 346 | 455 | 504 | 1082 |
-| odbc (Haskell) insert | 593 | 715 | 1026 | 1357 | 2474 |
-| mssql-simple insert | 771 | 633 | 1086 | 1416 | 2478 |
-| msodbcsql18 insert, array of parameters | 17 | 21 | 41 | 50 | 136 |
-| mssql-simple insert, TVP | 81 | 115 | 115 | 138 | 272 |
-| FreeTDS (db-lib) bulk copy | 9 | 21 | 26 | 35 | 77 |
-| mssql-simple bulkInsert | 95 | 114 | 138 | 177 | 390 |
+| msodbcsql18 select | 168 | 337 | 391 | 504 | 1050 |
+| FreeTDS (db-lib) select | 169 | 298 | 356 | 412 | 896 |
+| odbc (Haskell) select | 1937 | 2542 | 3001 | 3504 | 8963 |
+| mssql-simple select | 623 | 769 | 1189 | 1542 | 3465 |
+| msodbcsql18 insert | 215 | 314 | 407 | 495 | 896 |
+| msodbcsql18 insert, prepared | 211 | 305 | 390 | 456 | 841 |
+| FreeTDS (db-lib) insert | 259 | 429 | 503 | 621 | 1130 |
+| odbc (Haskell) insert | 518 | 674 | 1017 | 1260 | 2257 |
+| mssql-simple insert | 413 | 548 | 832 | 996 | 1596 |
+| msodbcsql18 insert, array of parameters | 14 | 25 | 39 | 49 | 116 |
+| mssql-simple insert, TVP | 76 | 98 | 116 | 127 | 236 |
+| FreeTDS (db-lib) bulk copy | 8 | 14 | 25 | 28 | 66 |
+| mssql-simple bulkInsert | 68 | 89 | 124 | 140 | 331 |
 
 SQL Server 2022 (16.0.4325.4, Developer Edition) in a container on the same
 machine as the clients: 4 vCPUs (Intel Xeon @ 2.30GHz), so the server and the
@@ -112,11 +112,9 @@ The server allows TLS 1.2 only. With TLS 1.3 allowed as well, FreeTDS and
 msodbcsql18 chose TLS 1.3 for a TDS 7.4 connection and their logins did not
 complete (mssql-simple uses TLS 1.2 there).
 
-The select with one thread took 990 ms (without TLS) and 900 ms (with TLS)
-with mssql-simple 0.7.6.0 and ms-tds 0.5.2.0, and 314 ms and 778 ms with
-mssql-simple 0.7.6.1 and ms-tds 0.5.3.0. ms-tds 0.6 hands the values over as
-slices of the received packets (strict `ByteString`) and converts the common
-types without exceptions, and mssql-simple 0.8 converts the rows with them.
-The writes did not change; on this machine they vary between runs (the
-insert of mssql-simple with TLS and one thread took 470 ms and 771 ms in two
-runs of the same programs).
+The figures of a run depend on the load of the machine: the programs take
+turns so that the clients of one table can be compared, but the tables of
+two runs (on two days, say) can differ by 30% or more. Run side by side in
+the same way, mssql-simple 0.8.0.0 (ms-tds 0.6.0.0) used about 30% less CPU
+time than 0.7.6.1 (ms-tds 0.5.3.0) for the select with one thread (0.55 s
+against 0.78 s), and the same for the writes.
