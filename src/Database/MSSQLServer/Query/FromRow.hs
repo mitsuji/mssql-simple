@@ -66,14 +66,7 @@ class FromField a where
 -- | 'fromField' for a type with a 'Data' instance (non-NULL values).
 dataField :: Data a => TypeInfo -> RawBytes -> Either String a
 dataField _ Nothing = Left "unexpected NULL (use Maybe)"
-dataField ti rb = unsafeDupablePerformIO $ do
-  r <- try (evaluate (fromRawBytes ti rb))
-  return $ case r of
-    Right x -> Right x
-    Left (e :: SomeException) -> Left $ case fromException e of
-      Just (ErrorCallWithLocation m _) -> m
-      Nothing -> show e
-{-# NOINLINE dataField #-}
+dataField ti rb = fromRawBytesEither ti rb
 
 instance FromField a => FromField (Maybe a) where
   fromField _ Nothing = Right Nothing
