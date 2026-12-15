@@ -44,7 +44,7 @@ ODBC ドライバも FreeTDS も C ライブラリも要りません。TDS プ�
 ```
 
 すべて [Hackage](https://hackage.haskell.org/packages/search?terms=mssql) にあり、
-beam-mssql 以外は [Stackage](https://www.stackage.org/) にもあります。
+[Stackage](https://www.stackage.org/) にもあります。
 
 ## 例
 

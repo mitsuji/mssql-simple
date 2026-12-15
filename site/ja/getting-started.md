@@ -54,10 +54,10 @@ CREATE TABLE dbo.customers (
 ```cabal
   build-depends:    base
                   , text
-                  , mssql-simple        >= 0.7.5 && < 0.8
-                  -- or, for HDBC:        HDBC, HDBC-mssql >= 0.2 && < 0.3
-                  -- or, for persistent:  persistent, persistent-mssql >= 0.1 && < 0.2
-                  -- or, for beam:        beam-core, beam-mssql >= 0.1 && < 0.2
+                  , mssql-simple        >= 0.8 && < 0.9
+                  -- or, for HDBC:        HDBC, HDBC-mssql >= 0.2.1 && < 0.3
+                  -- or, for persistent:  persistent, persistent-mssql >= 0.1.1 && < 0.2
+                  -- or, for beam:        beam-core, beam-mssql >= 0.1.1 && < 0.2
                   -- for Entra ID:        mssql-simple-entra >= 0.1 && < 0.2
 ```
 
@@ -66,8 +66,8 @@ CREATE TABLE dbo.customers (
 
 ```yaml
 extra-deps:
-  - ms-tds-0.5.1.0
-  - mssql-simple-0.7.5.0
+  - ms-tds-0.6.0.0
+  - mssql-simple-0.8.0.0
 ```
 
 システムのライブラリは要りません。TLS も Haskell

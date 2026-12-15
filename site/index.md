@@ -43,7 +43,7 @@ certificate, and support Microsoft Entra ID (Azure AD) authentication.
 ```
 
 All of them are on [Hackage](https://hackage.haskell.org/packages/search?terms=mssql),
-and all but beam-mssql are in [Stackage](https://www.stackage.org/).
+and in [Stackage](https://www.stackage.org/).
 
 ## A taste
 
