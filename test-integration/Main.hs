@@ -762,6 +762,18 @@ querySpec open = do
       Left (_ :: ConversionError) -> return ()
       Right _ -> expectationFailure "accepted a row with more columns"
 
+  it "throws ConversionError for a value that is not convertible, and stays usable" $ withConnIO open $ \conn -> do
+    -- a lone surrogate (nvarchar holds UCS-2)
+    r <- try (query_ conn "SELECT CAST(0x3DD8 AS nvarchar(1)) AS s" :: IO [Only T.Text])
+    case r of
+      Left e -> (convColumnName e, "UTF-16" `T.isInfixOf` T.pack (convMessage e)) `shouldBe` ("s", True)
+      Right v -> expectationFailure ("no error: " ++ show v)
+    r' <- try (query_ conn "SELECT CAST(1.5 AS float) AS f" :: IO [Only Int])
+    case r' of
+      Left e -> ("not convertible" `T.isInfixOf` T.pack (convMessage e)) `shouldBe` True
+      Right v -> expectationFailure ("no error: " ++ show v)
+    map fromOnly <$> query_ conn "SELECT N'\x3042\x1F600'" `shouldReturn` ["\x3042\x1F600" :: T.Text]
+
   it "passes INFO messages to the message handler" $ withConnIO open $ \conn -> do
     msgs <- newIORef []
     setMessageHandler conn $ \(Info _ _ _ m _ _ _) -> modifyIORef msgs (m :)
