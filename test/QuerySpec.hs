@@ -182,8 +182,10 @@ spec = do
             m' <- if i `mod` 20000 == 0 then max m <$> live else return m
             return $! (k + 1, m')
           count `shouldBe` n
-          -- about 70 MB with the tokens of every packet kept
-          (maxLive - base) `shouldSatisfy` (< 8 * 1024 * 1024)
+          -- about 70 MB with the tokens of every packet kept; about 5 MB
+          -- here, more on some machines (the fake server runs in this
+          -- process, and how far it is ahead is counted)
+          (maxLive - base) `shouldSatisfy` (< 16 * 1024 * 1024)
 
   describe "conversion of the rows" $ do
     it "throws ConversionError for a value that is not convertible; the connection stays usable" $ do
