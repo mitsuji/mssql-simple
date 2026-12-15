@@ -23,7 +23,7 @@ module Database.MSSQLServer.Query.FromRow ( FromRow (..)
                                           , runRowParser
                                           ) where
 
-import Control.Exception (Exception, ErrorCall(..), SomeException, evaluate, throwIO, try, fromException)
+import Control.Exception (Exception, throwIO)
 import Control.Monad (forM, unless)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
@@ -38,7 +38,6 @@ import Data.UUID.Types (UUID)
 import Data.Word (Word8)
 import GHC.Generics
 import Language.Haskell.TH
-import System.IO.Unsafe (unsafeDupablePerformIO)
 
 import Database.Tds.Message
 import Database.MSSQLServer.Query.Only
