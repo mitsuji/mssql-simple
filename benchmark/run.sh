@@ -48,19 +48,28 @@ truncate_inserts() {
 
 median() { sort -n | awk '{ a[NR] = $1 } END { print (NR % 2) ? a[(NR + 1) / 2] : int((a[NR / 2] + a[NR / 2 + 1]) / 2 + 0.5) }'; }
 
+# The benchmarks take turns: for each number of threads, every benchmark runs
+# once, then every benchmark again, RUNS times. The changes of the load of
+# the machine fall on all of them alike, so that they can be compared.
+declare -A times
+for t in $THREADS; do
+  for r in $(seq "$RUNS"); do
+    for i in "${!set_[@]}"; do
+      IFS='|' read -r _ cmd _ <<<"${set_[$i]}"
+      read -r prog bench <<<"$cmd"
+      case $bench in insert*|bulk) truncate_inserts ;; esac
+      times[$i,$t]+="$("$BIN/$prog" "$bench" "$t") "
+    done
+  done
+done
+
 printf "| threads |"; for t in $THREADS; do printf " %s |" "$t"; done; echo
 printf "|---|"; for t in $THREADS; do printf -- "---:|"; done; echo
-for entry in "${set_[@]}"; do
-  IFS='|' read -r label cmd _ <<<"$entry"
-  read -r prog bench <<<"$cmd"
+for i in "${!set_[@]}"; do
+  IFS='|' read -r label _ _ <<<"${set_[$i]}"
   printf "| %s |" "$label"
   for t in $THREADS; do
-    times=()
-    for _ in $(seq "$RUNS"); do
-      case $bench in insert*|bulk) truncate_inserts ;; esac
-      times+=("$("$BIN/$prog" "$bench" "$t")")
-    done
-    printf " %s |" "$(printf "%s\n" "${times[@]}" | median)"
+    printf " %s |" "$(printf "%s\n" ${times[$i,$t]} | median)"
   done
   echo
 done

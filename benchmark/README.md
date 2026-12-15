@@ -54,7 +54,9 @@ MSSQL_HOST=... MSSQL_PASSWORD=... ./run.sh
   the mssql-simple of this repository.
 - `run.sh` runs each benchmark 10 times (`RUNS`) for 1, 2, 3, 4 and 10
   threads (`THREADS`) and prints the medians in milliseconds as a Markdown
-  table. `BENCH_TLS=1` encrypts the whole session; otherwise only the login
+  table. The benchmarks take turns (every benchmark once, then every
+  benchmark again ...), so that the changes of the load of the machine fall
+  on all of them alike. `BENCH_TLS=1` encrypts the whole session; otherwise only the login
   is encrypted. It empties `dbo.inserts` before each insert with `sqlcmd`
   (`SQLCMD`).
 - `./run.sh "mssql-simple-bench select"` runs one benchmark.
