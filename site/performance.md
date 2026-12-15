@@ -54,13 +54,13 @@ The ways of inserting:
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 | 176 | 200 | 324 | 334 | 913 |
-| FreeTDS | 154 | 234 | 326 | 421 | 1023 |
-| odbc (Haskell) | 2130 | 3332 | 3169 | 3447 | 9746 |
-| mssql-simple | 253 | 420 | 622 | 762 | 2676 |
+| msodbcsql18 | 167 | 244 | 306 | 443 | 959 |
+| FreeTDS | 179 | 262 | 308 | 406 | 911 |
+| odbc (Haskell) | 2011 | 2329 | 3247 | 3392 | 9451 |
+| mssql-simple | 311 | 360 | 657 | 742 | 2066 |
 
-mssql-simple takes about 1.4 to 1.6 times as long as the C clients with one
-thread, and is about 8 times as fast as the odbc package.
+mssql-simple takes about 1.7 to 1.9 times as long as the C clients with one
+thread, and is about 6.5 times as fast as the odbc package.
 
 ## Writing
 
@@ -68,24 +68,24 @@ A row at a time:
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18 | 228 | 294 | 350 | 420 | 831 |
-| msodbcsql18, prepared | 202 | 249 | 330 | 387 | 772 |
-| FreeTDS | 303 | 383 | 483 | 508 | 1224 |
-| odbc (Haskell) | 555 | 666 | 932 | 1301 | 2219 |
-| mssql-simple | 352 | 480 | 715 | 861 | 1556 |
+| msodbcsql18 | 222 | 256 | 369 | 414 | 786 |
+| msodbcsql18, prepared | 213 | 238 | 343 | 386 | 757 |
+| FreeTDS | 315 | 380 | 501 | 663 | 1182 |
+| odbc (Haskell) | 592 | 573 | 1068 | 1296 | 2122 |
+| mssql-simple | 396 | 390 | 670 | 803 | 1348 |
 
 The 1000 rows at once:
 
 | threads | 1 | 2 | 3 | 4 | 10 |
 |---|---:|---:|---:|---:|---:|
-| msodbcsql18, array of parameters | 15 | 22 | 37 | 55 | 130 |
-| FreeTDS, bulk copy | 9 | 18 | 29 | 40 | 87 |
-| mssql-simple, TVP | 40 | 69 | 78 | 122 | 282 |
-| mssql-simple, bulkInsert | 61 | 110 | 134 | 174 | 366 |
+| msodbcsql18, array of parameters | 14 | 24 | 39 | 52 | 113 |
+| FreeTDS, bulk copy | 8 | 13 | 22 | 27 | 73 |
+| mssql-simple, TVP | 41 | 54 | 74 | 82 | 185 |
+| mssql-simple, bulkInsert | 50 | 78 | 110 | 136 | 296 |
 
 A row at a time, most of the time is that of the round trips to the server.
 To write many rows, send them at once: with a table-valued parameter or
-`bulkInsert`, mssql-simple writes the 1000 rows 6 to 9 times as fast as with
+`bulkInsert`, mssql-simple writes the 1000 rows 8 to 10 times as fast as with
 `execute` a row at a time.
 
 ## With TLS
@@ -95,13 +95,10 @@ The figures above encrypt only the login. With the whole session encrypted
 
 | Benchmark | Login only | Whole session |
 |---|---:|---:|
-| select | 253 | 631 |
-| insert | 352 | 771 |
-| insert, TVP | 40 | 81 |
-| bulkInsert | 61 | 95 |
-
-The writes vary between runs on this machine: the insert with the whole
-session encrypted took 470 ms and 771 ms in two runs of the same program.
+| select | 311 | 623 |
+| insert | 396 | 413 |
+| insert, TVP | 41 | 76 |
+| bulkInsert | 50 | 68 |
 
 ## Environment
 
@@ -110,7 +107,9 @@ machine as the clients: 4 vCPUs (Intel Xeon @ 2.30GHz), so the server and the
 clients share the CPUs and the figures for several threads are those of the
 whole machine. mssql-simple 0.8.0.0, ms-tds 0.6.0.0, tls 1.6.0, GHC 9.4.7
 with `+RTS -N4`; msodbcsql18 18.7.2.1, unixODBC 2.3.12, FreeTDS 1.3.17,
-odbc 0.3.0. December 2026.
+odbc 0.3.0. December 2026. The programs take turns, so the figures of a
+table can be compared; from day to day they can differ by 30% or more with
+the load of the machine.
 
 The server allows TLS 1.2 only: with TLS 1.3 allowed as well, FreeTDS and
 msodbcsql18 chose TLS 1.3 for a TDS 7.4 connection and their logins did not
