@@ -16,7 +16,7 @@ common example
   other-modules:    Example
   build-depends:    base >= 4.16 && < 5
                   , text
-                  , mssql-simple >= 0.7.6 && < 0.8
+                  , mssql-simple >= 0.8 && < 0.9
 
 executable simple-example
   import:           example
@@ -29,7 +29,7 @@ executable hdbc-example
   hs-source-dirs:   hdbc
   main-is:          Main.hs
   build-depends:    HDBC >= 2.4 && < 2.5
-                  , HDBC-mssql >= 0.2 && < 0.3
+                  , HDBC-mssql >= 0.2.1 && < 0.3
 
 executable hrr-example
   import:           example
@@ -38,7 +38,7 @@ executable hrr-example
   other-modules:    Customers
   build-depends:    time
                   , HDBC >= 2.4 && < 2.5
-                  , HDBC-mssql >= 0.2 && < 0.3
+                  , HDBC-mssql >= 0.2.1 && < 0.3
                   , relational-query >= 0.12 && < 0.13
                   , relational-query-HDBC >= 0.7.2 && < 0.8
                   , relational-schemas >= 0.1.8 && < 0.2
@@ -48,7 +48,7 @@ executable persistent-example
   hs-source-dirs:   persistent
   main-is:          Main.hs
   build-depends:    persistent >= 2.14 && < 2.19
-                  , persistent-mssql >= 0.1 && < 0.2
+                  , persistent-mssql >= 0.1.1 && < 0.2
                   , monad-logger >= 0.3 && < 0.4
 
 executable beam-example
@@ -58,7 +58,7 @@ executable beam-example
   build-depends:    time
                   , beam-core >= 0.11 && < 0.12
                   , beam-migrate >= 0.6 && < 0.7
-                  , beam-mssql >= 0.1 && < 0.2
+                  , beam-mssql >= 0.1.1 && < 0.2
 
 -- Built by CI but not run (it needs Azure SQL and a credential).
 executable entra-example
@@ -67,9 +67,9 @@ executable entra-example
   main-is:          Main.hs
   build-depends:    mssql-simple-entra >= 0.1 && < 0.2
                   , HDBC >= 2.4 && < 2.5
-                  , HDBC-mssql >= 0.2 && < 0.3
+                  , HDBC-mssql >= 0.2.1 && < 0.3
                   , persistent >= 2.14 && < 2.19
-                  , persistent-mssql >= 0.1 && < 0.2
+                  , persistent-mssql >= 0.1.1 && < 0.2
                   , monad-logger >= 0.3 && < 0.4
 
 executable advanced-example
@@ -77,7 +77,7 @@ executable advanced-example
   hs-source-dirs:   advanced
   main-is:          Main.hs
   ghc-options:      -threaded
-  build-depends:    ms-tds >= 0.5 && < 0.6
+  build-depends:    ms-tds >= 0.6 && < 0.7
                   , resource-pool >= 0.4 && < 0.6
                   , async >= 2.2 && < 2.3
 
@@ -85,6 +85,6 @@ executable tds-example
   import:           example
   hs-source-dirs:   tds
   main-is:          Main.hs
-  build-depends:    ms-tds >= 0.5 && < 0.6
+  build-depends:    ms-tds >= 0.6 && < 0.7
                   , binary
                   , bytestring
