@@ -3,6 +3,8 @@ description: >-
   Pure Haskell libraries for Microsoft SQL Server and Azure SQL:
   ms-tds, mssql-simple, mssql-simple-entra, HDBC-mssql, persistent-mssql and beam-mssql.
 theme: just-the-docs
+plugins:
+  - jekyll-sitemap
 url: https://mitsuji.github.io
 baseurl: /mssql-simple
 
@@ -33,6 +35,11 @@ defaults:
       path: ""
     values:
       layout: default
+  # the file for Google Search Console to verify the site: not in sitemap.xml
+  - scope:
+      path: "googlecda690861db7ea2b.html"
+    values:
+      sitemap: false
 
 callouts:
   note:
